@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start your Clearpour trial</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='%23C2560F'/%3E%3Cg fill='%23fff'%3E%3Crect x='15' y='38' width='7' height='12' rx='3'/%3E%3Crect x='28.5' y='31' width='7' height='19' rx='3'/%3E%3Crect x='42' y='25' width='7' height='25' rx='3'/%3E%3Cpath d='M45.5 10 C48.6 14.5 50 17 50 19.3 a4.5 4.5 0 1 1 -9 0 C41 17 42.4 14.5 45.5 10 Z'/%3E%3C/g%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#17110E;--mut:#6B5E50;--line:#E8E0D5;--bg:#FBF7F1;--card:#fff;--pour:#C2560F;--pour-d:#973F08;--gold:#E9A33C;--clear:#0E6E6E;--red:#B3341C}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 10px 40px rgba(23,17,14,.08);max-width:440px;width:100%;padding:30px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.brand span{font-family:Fraunces,serif;font-weight:600;font-size:22px}
+h1{font-family:Fraunces,serif;font-weight:600;font-size:26px;margin:0 0 6px}
+p.sub{color:var(--mut);margin:0 0 20px;font-size:14.5px}
+label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+input{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:11px;font:inherit;background:#fff}
+input:focus{outline:none;border-color:var(--pour);box-shadow:0 0 0 3px rgba(194,86,15,.15)}
+.btn{width:100%;margin-top:20px;background:var(--pour);color:#fff;border:0;border-radius:12px;padding:14px;font:inherit;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--pour-d)}
+.btn:disabled{opacity:.6;cursor:default}
+.fine{font-size:12px;color:var(--mut);margin-top:12px;text-align:center}
+.msg{margin-top:14px;padding:11px 13px;border-radius:11px;font-size:13.5px;display:none}
+.msg.err{display:block;background:#FBEAE6;color:var(--red)}
+.trial{background:#E3F0EF;color:#0E6E6E;border-radius:11px;padding:10px 13px;font-size:13px;font-weight:600;margin-bottom:4px}
+</style>
+</head>
+<body>
+<form class="card" id="f" onsubmit="go(event)">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9A33C"/><stop offset="1" stop-color="#C2560F"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#g)"/><g fill="#fff"><rect x="15" y="38" width="7" height="12" rx="3"/><rect x="28.5" y="31" width="7" height="19" rx="3"/><rect x="42" y="25" width="7" height="25" rx="3"/><path d="M45.5 10 C48.6 14.5 50 17 50 19.3 a4.5 4.5 0 1 1 -9 0 C41 17 42.4 14.5 45.5 10 Z"/></g></svg>
+    <span><span style="color:var(--ink)">Clear</span><span style="color:var(--pour)">pour</span></span>
+  </div>
+  <div class="trial">14 days free · no charge until your trial ends</div>
+  <h1>Start your trial</h1>
+  <p class="sub">A read on your venues your managers will actually open. Connect your POS after you sign up.</p>
+
+  <label for="business">Venue or group name</label>
+  <input id="business" name="business" required autocomplete="organization" placeholder="e.g. Golden Crown Hotels">
+
+  <label for="email">Work email</label>
+  <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@yourvenue.com.au">
+
+  <label for="venues">Number of venues</label>
+  <input id="venues" name="venues" type="number" min="1" value="1" required>
+
+  <button class="btn" id="btn" type="submit">Start free trial</button>
+  <div class="msg err" id="msg"></div>
+  <div class="fine">You'll add your card on the next step (Stripe). Cancel anytime before the trial ends and you won't be charged.</div>
+</form>
+
+<script>
+async function go(e){
+  e.preventDefault();
+  const btn=document.getElementById('btn'), msg=document.getElementById('msg');
+  msg.className='msg'; btn.disabled=true; btn.textContent='Starting…';
+  try{
+    const r=await fetch('/api/signup',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({
+        business:document.getElementById('business').value.trim(),
+        email:document.getElementById('email').value.trim(),
+        venues:parseInt(document.getElementById('venues').value||'1',10)
+      })});
+    const d=await r.json();
+    if(!r.ok||!d.url){throw new Error(d.detail||'Could not start checkout. Please try again.');}
+    window.location = d.url;   // Stripe Checkout
+  }catch(err){
+    msg.textContent=err.message; msg.className='msg err';
+    btn.disabled=false; btn.textContent='Start free trial';
+  }
+}
+</script>
+</body>
+</html>

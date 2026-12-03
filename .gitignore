@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.db
+clearpour.db
+.env
+.env.*
+.vercel
+node_modules/

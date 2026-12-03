@@ -1,0 +1,4 @@
+fastapi>=0.110
+stripe>=9.0
+itsdangerous>=2.1
+psycopg[binary]>=3.1
