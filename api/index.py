@@ -26,6 +26,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 import store
 import billing
+import mailer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -43,6 +44,10 @@ CFG = {
         "priceId": _env("STRIPE_PRICE_ID"),
         "webhookSecret": _env("STRIPE_WEBHOOK_SECRET"),
         "trialDays": int(_env("TRIAL_DAYS", "14")),
+    },
+    "mail": {
+        "apiKey": _env("RESEND_API_KEY"),
+        "from": _env("MAIL_FROM", "Clearpour <onboarding@resend.dev>"),
     },
 }
 def _db_url():
@@ -144,9 +149,18 @@ async def stripe_webhook(request: Request):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Webhook verification failed: {e}")
     try:
-        billing.apply_event(STORE, event)
+        touched = billing.apply_event(STORE, event)
     except Exception:
-        pass
+        touched = None
+    # send the welcome + licence-key email once, when a checkout completes
+    if touched and event.get("type") == "checkout.session.completed":
+        try:
+            acct = store.get_by_email(STORE, touched)
+            if acct and not acct.get("welcomed") and acct.get("license_key"):
+                if mailer.send_welcome(CFG, acct):
+                    store.update(STORE, touched, welcomed=1)
+        except Exception:
+            pass
     return {"received": True}
 
 

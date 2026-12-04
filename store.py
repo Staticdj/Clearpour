@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   stripe_sub      TEXT,
   trial_end       BIGINT DEFAULT 0,
   license_key     TEXT,
+  welcomed        INTEGER DEFAULT 0,
   created         BIGINT
 )
 """
@@ -65,6 +66,11 @@ def _run(path, sql, params=(), fetch=None):
 
 def init(path):
     _run(path, DDL)
+    # lightweight migration for tables created before 'welcomed' existed
+    try:
+        _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
+    except Exception:
+        pass
 
 
 def create_account(path, email, business, venues=1, comped=False):

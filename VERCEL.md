@@ -38,6 +38,13 @@ requirements.txt fastapi, stripe, psycopg, itsdangerous
    | `TRIAL_DAYS` | `14` |
    | `SESSION_SECRET` | a long random string |
    | `DATABASE_URL` | your Postgres URL |
+   | `RESEND_API_KEY` | `re_...` from resend.com (welcome emails) |
+   | `MAIL_FROM` | e.g. `Clearpour <onboarding@clearpour.com.au>` |
+
+   Email note: Resend only delivers to arbitrary recipients once your sending
+   domain is verified. Until then set `MAIL_FROM` to `Clearpour <onboarding@resend.dev>`
+   (sends to your own account email only). With no `RESEND_API_KEY`, sign-ups
+   still work — they just don't get an email.
 
 5. **Domain**: point `clearpour.com.au` at the Vercel project.
 6. **Stripe webhook**: in Stripe → Developers → Webhooks, add an endpoint at
