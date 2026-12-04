@@ -45,7 +45,18 @@ CFG = {
         "trialDays": int(_env("TRIAL_DAYS", "14")),
     },
 }
-STORE = _env("DATABASE_URL") or "/tmp/clearpour.db"
+def _db_url():
+    # Prefer the pooled standard Postgres string (best for serverless). Skip any
+    # prisma+postgres:// (Accelerate) value - our psycopg driver can't speak it.
+    # Falls back to an ephemeral SQLite file only when no Postgres var is present.
+    for k in ("DATABASE_URL_POOLED", "POSTGRES_URL", "DATABASE_URL", "PRISMA_DATABASE_URL"):
+        v = os.environ.get(k)
+        if v and v.startswith("postgres"):
+            return v
+    return "/tmp/clearpour.db"
+
+
+STORE = _db_url()
 
 try:
     store.init(STORE)
