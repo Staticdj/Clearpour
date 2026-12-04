@@ -126,8 +126,13 @@ def billing_return(request: Request):
                 fields["status"] = "trialing"
             store.update(STORE, email, **{k: v for k, v in fields.items() if v is not None})
             request.session["account_email"] = email
-    # after sign-up we land them on a simple thank-you; the app itself is the on-site connector
-    return RedirectResponse("/signup?welcome=1")
+    # land the new customer on the welcome / onboarding screen
+    return RedirectResponse("/welcome")
+
+
+@app.get("/welcome")
+def welcome_page():
+    return FileResponse(os.path.join(WEB, "welcome.html"))
 
 
 @app.post("/api/stripe/webhook")
