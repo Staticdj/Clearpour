@@ -49,6 +49,7 @@ CFG = {
         "apiKey": _env("RESEND_API_KEY"),
         "from": _env("MAIL_FROM", "Clearpour <onboarding@resend.dev>"),
     },
+    "ingestToken": _env("GAMING_INGEST_TOKEN"),
 }
 def _db_url():
     # Prefer the pooled standard Postgres string (best for serverless). Skip any
@@ -175,6 +176,90 @@ def api_account(request: Request):
                         "venues": acct["venues"], "trialEnd": acct["trial_end"],
                         "licenseKey": acct.get("license_key"),
                         "entitled": billing.is_entitled(acct)}}
+
+
+def _check_ingest_token(request: Request):
+    tok = CFG.get("ingestToken")
+    if not tok:
+        raise HTTPException(status_code=503, detail="Gaming ingest not configured (set GAMING_INGEST_TOKEN).")
+    sent = request.headers.get("x-clearpour-token") or request.query_params.get("token", "")
+    if sent != tok:
+        raise HTTPException(status_code=401, detail="Bad or missing ingest token.")
+
+
+@app.post("/api/gaming/ingest")
+async def gaming_ingest(request: Request):
+    """Machine-to-machine: the daily feeder POSTs one venue-day of parsed gaming
+    data (summary totals + machine lines). Idempotent - re-posting the same day
+    overwrites it. Protected by the shared GAMING_INGEST_TOKEN."""
+    _check_ingest_token(request)
+    body = await request.json()
+    venue_name = (body.get("venue") or body.get("venueName") or "").strip()
+    business_date = (body.get("businessDate") or "").strip()
+    if not venue_name or not business_date:
+        raise HTTPException(status_code=400, detail="venue and businessDate are required.")
+    venue = store.slugify(venue_name)
+    sm = body.get("summary") or {}
+    machines = body.get("machines") or []
+    row = {
+        "venue_name": venue_name,
+        "account": (body.get("account") or "").strip() or None,
+        "turnover": sm.get("turnover"), "total_wins": sm.get("totalWins"),
+        "gross_profit": sm.get("grossProfit"), "net_profit": sm.get("netProfit"),
+        "hold_pct": sm.get("holdPct"), "clearance": sm.get("clearance"),
+        "payouts": sm.get("payouts"), "banking_figure": sm.get("bankingFigure"),
+        "net_banked": sm.get("netBanked"), "cash_in": sm.get("cashIn"),
+        "ticket_in": sm.get("ticketIn"), "ticket_out": sm.get("ticketOut"),
+        "machine_count": body.get("machineCount") or len(machines),
+        "total_net": body.get("totalNet"),
+        "negative_count": body.get("negativeCount"),
+    }
+    try:
+        store.gaming_upsert_day(STORE, venue, business_date, row)
+        store.gaming_replace_machines(STORE, venue, business_date, machines)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Store error: {e}")
+    gross = sm.get("grossProfit")
+    reconciles = (gross is not None and row["total_net"] is not None
+                  and abs(row["total_net"] - gross) <= 0.05)
+    return {"ok": True, "venue": venue, "businessDate": business_date,
+            "machineCount": row["machine_count"], "totalNet": row["total_net"],
+            "reconciles": reconciles}
+
+
+@app.get("/api/gaming/venues")
+def gaming_venues(request: Request):
+    _check_ingest_token(request)
+    return {"venues": store.gaming_venues(STORE)}
+
+
+@app.get("/api/gaming/summary")
+def gaming_summary(request: Request):
+    """Latest day + recent trend + ranked machines for a venue. Powers the
+    dashboard gaming panel and the Manager's Brief gaming lines."""
+    _check_ingest_token(request)
+    venue = request.query_params.get("venue", "")
+    try:
+        days_n = int(request.query_params.get("days", "30"))
+    except ValueError:
+        days_n = 30
+    if not venue:
+        vs = store.gaming_venues(STORE)
+        if not vs:
+            return {"venue": None, "days": [], "latest": None, "machines": []}
+        venue = vs[0]["venue"]
+    days = store.gaming_days(STORE, venue, days_n)
+    latest = days[0] if days else None
+    machines = store.gaming_machines(STORE, venue, latest["business_date"]) if latest else []
+    return {
+        "venue": venue,
+        "venueName": latest["venue_name"] if latest else None,
+        "latest": latest,
+        "days": days,
+        "machines": machines,
+        "top": machines[:5],
+        "bottom": list(reversed(machines[-5:])) if len(machines) >= 5 else list(reversed(machines)),
+    }
 
 
 @app.get("/api/entitlement")

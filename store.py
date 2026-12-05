@@ -11,6 +11,7 @@ either way, so billing.py doesn't care which is behind it.
 On Vercel the filesystem is ephemeral, so SQLite there would reset between
 invocations - always set DATABASE_URL to a hosted Postgres in production.
 """
+import re
 import sqlite3
 import time
 import secrets
@@ -30,6 +31,56 @@ CREATE TABLE IF NOT EXISTS accounts (
   created         BIGINT
 )
 """
+
+# One row per venue per trading day (venue-level totals from the Management
+# Summary), plus one row per machine per day (from the Daily Meter Clearance).
+DDL_GAMING_DAY = """
+CREATE TABLE IF NOT EXISTS gaming_day (
+  venue          TEXT,
+  business_date  TEXT,
+  venue_name     TEXT,
+  account        TEXT,
+  turnover         DOUBLE PRECISION,
+  total_wins       DOUBLE PRECISION,
+  gross_profit     DOUBLE PRECISION,
+  net_profit       DOUBLE PRECISION,
+  hold_pct         DOUBLE PRECISION,
+  clearance        DOUBLE PRECISION,
+  payouts          DOUBLE PRECISION,
+  banking_figure   DOUBLE PRECISION,
+  net_banked       DOUBLE PRECISION,
+  cash_in          DOUBLE PRECISION,
+  ticket_in        DOUBLE PRECISION,
+  ticket_out       DOUBLE PRECISION,
+  machine_count    INTEGER,
+  total_net        DOUBLE PRECISION,
+  negative_count   INTEGER,
+  created          BIGINT,
+  PRIMARY KEY (venue, business_date)
+)
+"""
+
+DDL_GAMING_MACHINE = """
+CREATE TABLE IF NOT EXISTS gaming_machine (
+  venue          TEXT,
+  business_date  TEXT,
+  house_no       TEXT,
+  serial         TEXT,
+  name           TEXT,
+  denom          TEXT,
+  net            DOUBLE PRECISION,
+  money_in       DOUBLE PRECISION,
+  money_out      DOUBLE PRECISION,
+  clearance      DOUBLE PRECISION,
+  split_lines    INTEGER,
+  PRIMARY KEY (venue, business_date, house_no)
+)
+"""
+
+
+def slugify(name):
+    s = re.sub(r'[^a-z0-9]+', '-', (name or '').strip().lower())
+    return s.strip('-') or 'venue'
 
 
 def _is_pg(path):
@@ -66,6 +117,8 @@ def _run(path, sql, params=(), fetch=None):
 
 def init(path):
     _run(path, DDL)
+    _run(path, DDL_GAMING_DAY)
+    _run(path, DDL_GAMING_MACHINE)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -121,3 +174,72 @@ def mark_comped(path, email):
 
 def list_accounts(path):
     return _run(path, "SELECT * FROM accounts ORDER BY created DESC", fetch="all") or []
+
+
+# ----------------------------------------------------------------- gaming ----
+_DAY_COLS = ("venue", "business_date", "venue_name", "account", "turnover",
+             "total_wins", "gross_profit", "net_profit", "hold_pct", "clearance",
+             "payouts", "banking_figure", "net_banked", "cash_in", "ticket_in",
+             "ticket_out", "machine_count", "total_net", "negative_count", "created")
+
+
+def gaming_upsert_day(path, venue, business_date, row):
+    """Insert or replace one venue-day. `row` is a dict keyed by the day columns
+    (minus venue/business_date/created, which are supplied here)."""
+    data = {"venue": venue, "business_date": business_date,
+            "created": int(time.time())}
+    for c in _DAY_COLS:
+        if c not in data:
+            data[c] = row.get(c)
+    cols = ", ".join(_DAY_COLS)
+    ph = ", ".join("?" for _ in _DAY_COLS)
+    updates = ", ".join(f"{c}=EXCLUDED.{c}" for c in _DAY_COLS
+                        if c not in ("venue", "business_date"))
+    sql = (f"INSERT INTO gaming_day ({cols}) VALUES ({ph}) "
+           f"ON CONFLICT (venue, business_date) DO UPDATE SET {updates}")
+    _run(path, sql, tuple(data[c] for c in _DAY_COLS))
+
+
+def gaming_replace_machines(path, venue, business_date, machines):
+    """Delete and re-insert all machine rows for a venue-day (idempotent)."""
+    conn, pg = _connect(path)
+    q = (lambda s: s.replace("?", "%s")) if pg else (lambda s: s)
+    try:
+        conn.execute(q("DELETE FROM gaming_machine WHERE venue=? AND business_date=?"),
+                     (venue, business_date))
+        ins = q("INSERT INTO gaming_machine (venue,business_date,house_no,serial,name,"
+                "denom,net,money_in,money_out,clearance,split_lines) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+        for m in machines:
+            conn.execute(ins, (venue, business_date, str(m.get("houseNo")),
+                               m.get("serial"), m.get("name"), m.get("denom"),
+                               m.get("net"), m.get("moneyIn"), m.get("moneyOut"),
+                               m.get("clearance"), m.get("splitLines", 1)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def gaming_days(path, venue=None, limit=60):
+    if venue:
+        return _run(path, "SELECT * FROM gaming_day WHERE venue=? "
+                          "ORDER BY business_date DESC LIMIT ?", (venue, limit),
+                    fetch="all") or []
+    return _run(path, "SELECT * FROM gaming_day ORDER BY business_date DESC LIMIT ?",
+                (limit,), fetch="all") or []
+
+
+def gaming_day(path, venue, business_date):
+    return _run(path, "SELECT * FROM gaming_day WHERE venue=? AND business_date=?",
+                (venue, business_date), fetch="one")
+
+
+def gaming_machines(path, venue, business_date):
+    return _run(path, "SELECT * FROM gaming_machine WHERE venue=? AND business_date=? "
+                      "ORDER BY net DESC", (venue, business_date), fetch="all") or []
+
+
+def gaming_venues(path):
+    return _run(path, "SELECT venue, MAX(venue_name) AS venue_name, "
+                      "COUNT(*) AS days, MAX(business_date) AS latest "
+                      "FROM gaming_day GROUP BY venue ORDER BY venue", fetch="all") or []
