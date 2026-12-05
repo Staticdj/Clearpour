@@ -16,17 +16,21 @@ Configuration is via environment variables (set them in the Vercel dashboard):
 """
 import os
 import sys
+import base64
 import secrets
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse
+
 from starlette.middleware.sessions import SessionMiddleware
 
 import store
 import billing
 import mailer
+import gaming_ingest as gi
+import gaming_dashboard
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -198,33 +202,46 @@ async def gaming_ingest(request: Request):
     business_date = (body.get("businessDate") or "").strip()
     if not venue_name or not business_date:
         raise HTTPException(status_code=400, detail="venue and businessDate are required.")
-    venue = store.slugify(venue_name)
     sm = body.get("summary") or {}
     machines = body.get("machines") or []
-    row = {
-        "venue_name": venue_name,
-        "account": (body.get("account") or "").strip() or None,
-        "turnover": sm.get("turnover"), "total_wins": sm.get("totalWins"),
-        "gross_profit": sm.get("grossProfit"), "net_profit": sm.get("netProfit"),
-        "hold_pct": sm.get("holdPct"), "clearance": sm.get("clearance"),
-        "payouts": sm.get("payouts"), "banking_figure": sm.get("bankingFigure"),
-        "net_banked": sm.get("netBanked"), "cash_in": sm.get("cashIn"),
-        "ticket_in": sm.get("ticketIn"), "ticket_out": sm.get("ticketOut"),
-        "machine_count": body.get("machineCount") or len(machines),
-        "total_net": body.get("totalNet"),
-        "negative_count": body.get("negativeCount"),
-    }
     try:
-        store.gaming_upsert_day(STORE, venue, business_date, row)
-        store.gaming_replace_machines(STORE, venue, business_date, machines)
+        res = gi.store_day(
+            STORE, venue_name, business_date, sm, machines,
+            machine_count=body.get("machineCount") or len(machines),
+            total_net=body.get("totalNet"), negative_count=body.get("negativeCount"),
+            account=(body.get("account") or "").strip() or None)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Store error: {e}")
-    gross = sm.get("grossProfit")
-    reconciles = (gross is not None and row["total_net"] is not None
-                  and abs(row["total_net"] - gross) <= 0.05)
-    return {"ok": True, "venue": venue, "businessDate": business_date,
-            "machineCount": row["machine_count"], "totalNet": row["total_net"],
-            "reconciles": reconciles}
+    return {"ok": True, **res}
+
+
+@app.post("/api/gaming/ingest-pdf")
+async def gaming_ingest_pdf(request: Request):
+    """Universal front door for external feeds (Power Automate / email forward ->
+    Resend inbound): accepts the two raw report PDFs and parses them server-side.
+    Body: {account?, venue?, attachments:[{filename, contentBase64}]}."""
+    _check_ingest_token(request)
+    body = await request.json()
+    atts = body.get("attachments") or []
+    pdfs = {}
+    for a in atts:
+        kind = gi.classify(a.get("filename"))
+        b64 = a.get("contentBase64") or a.get("content") or ""
+        if kind and b64:
+            try:
+                pdfs[kind] = base64.b64decode(b64)
+            except Exception:
+                raise HTTPException(status_code=400, detail=f"Bad base64 for {a.get('filename')}")
+    if "summary" not in pdfs or "clearance" not in pdfs:
+        raise HTTPException(status_code=400,
+                            detail="Need both report PDFs (Management Summary + Daily Meter Clearance).")
+    try:
+        res = gi.ingest_pdfs(STORE, pdfs["summary"], pdfs["clearance"],
+                                        account=(body.get("account") or "").strip() or None,
+                                        venue_hint=(body.get("venue") or "").strip() or None)
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"Parse/store error: {e}")
+    return {"ok": True, **res}
 
 
 @app.get("/api/gaming/venues")
@@ -260,6 +277,26 @@ def gaming_summary(request: Request):
         "top": machines[:5],
         "bottom": list(reversed(machines[-5:])) if len(machines) >= 5 else list(reversed(machines)),
     }
+
+
+@app.get("/dashboard")
+def dashboard(request: Request):
+    """Server-rendered gaming dashboard. Access: a logged-in account session, or
+    ?key=<ingest token> for internal/operator use."""
+    key = request.query_params.get("key", "")
+    allowed = bool(request.session.get("account_email")) or (
+        CFG.get("ingestToken") and key == CFG["ingestToken"])
+    if not allowed:
+        return HTMLResponse(gaming_dashboard.locked_page(), status_code=401)
+    venue = request.query_params.get("venue") or None
+    venues = store.gaming_venues(STORE)
+    if not venue and venues:
+        venue = venues[0]["venue"]
+    days = store.gaming_days(STORE, venue, 30) if venue else []
+    latest = days[0] if days else None
+    machines = store.gaming_machines(STORE, venue, latest["business_date"]) if latest else []
+    html = gaming_dashboard.render(venues, venue, latest, days, machines, key=key)
+    return HTMLResponse(html)
 
 
 @app.get("/api/entitlement")

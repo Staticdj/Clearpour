@@ -1,0 +1,157 @@
+"""
+Server-rendered gaming dashboard for the Clearpour cloud app. Pure string HTML
+(no client framework); data is embedded by the /dashboard route so the page
+needs no client-side token. Brand: Fraunces display + Inter body, copper/teal.
+"""
+
+
+def _aud(v, nd=0):
+    if v is None:
+        return "-"
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return "-"
+    s = f"${abs(v):,.{nd}f}"
+    return f"-{s}" if v < 0 else s
+
+
+_HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Clearpour - Gaming</title>
+<link rel=preconnect href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
+<style>
+:root{--ink:#1c1a17;--muted:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;
+--copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b;--pos:#15706b;--neg:#b23b2e;--chip:#f1ebe0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:22px 18px 60px}
+h1,h2{font-family:Fraunces,Georgia,serif;font-weight:600;letter-spacing:-.01em;margin:0}
+h1{font-size:26px}
+.sub{color:var(--muted);margin:2px 0 18px;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 18px}
+.kpi .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kpi .val{font-family:Fraunces,serif;font-size:24px;font-weight:600;margin-top:4px}
+.kpi .val.pos{color:var(--pos)} .kpi .val.neg{color:var(--neg)}
+.sec{margin-top:26px}
+.sec h2{font-size:18px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--pos)} .neg{color:var(--neg)}
+.pill{display:inline-block;background:var(--chip);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--copper-d);font-weight:600}
+.bar{height:22px;border-radius:5px}
+.muted{color:var(--muted)}
+.venues{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.venues a{text-decoration:none;color:var(--copper-d);background:var(--chip);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600}
+.venues a.on{background:var(--copper);color:#fff}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.dot{width:12px;height:12px;border-radius:50%;background:linear-gradient(var(--copper),var(--teal))}
+.foot{margin-top:34px;color:var(--muted);font-size:12px}
+</style></head><body><div class=wrap>"""
+
+
+def locked_page():
+    return _HEAD + """<div class=brand><span class=dot></span><h1>Clearpour</h1></div>
+<p class=sub>Gaming dashboard</p>
+<div class=card><b>Access needed.</b><p class=muted>Sign in to your Clearpour account,
+or open this page with your operator key.</p></div></div></body></html>"""
+
+
+def _trend_svg(days):
+    """Simple net-profit bar trend, oldest->newest (left->right)."""
+    rows = list(reversed(days))  # store returns newest first
+    vals = [(d["business_date"], d.get("total_net") or d.get("gross_profit") or 0) for d in rows]
+    if not vals:
+        return "<p class=muted>No history yet.</p>"
+    hi = max(abs(v) for _, v in vals) or 1
+    W, H, gap = 900, 150, 4
+    n = len(vals)
+    bw = max(6, (W - (n - 1) * gap) / n)
+    mid = H / 2
+    bars = []
+    for i, (_, v) in enumerate(vals):
+        x = i * (bw + gap)
+        h = (abs(v) / hi) * (H / 2 - 6)
+        y = mid - h if v >= 0 else mid
+        col = "#15706b" if v >= 0 else "#b23b2e"
+        bars.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{h:.1f}" rx="2" fill="{col}"/>')
+    axis = f'<line x1="0" y1="{mid}" x2="{W}" y2="{mid}" stroke="#d8d0c4" stroke-width="1"/>'
+    first, last = vals[0][0], vals[-1][0]
+    return (f'<svg viewBox="0 0 {W} {H+22}" width="100%" preserveAspectRatio="none" '
+            f'style="max-height:170px">{axis}{"".join(bars)}'
+            f'<text x="0" y="{H+16}" font-size="12" fill="#6b6459">{first}</text>'
+            f'<text x="{W}" y="{H+16}" font-size="12" fill="#6b6459" text-anchor="end">{last}</text></svg>')
+
+
+def _machine_rows(machines, cls=""):
+    out = []
+    for m in machines:
+        net = m.get("net")
+        c = "pos" if (net or 0) >= 0 else "neg"
+        out.append(f"<tr><td>{m.get('house_no','')}</td><td>{(m.get('name') or '').title()}</td>"
+                   f"<td class=num>{_aud(m.get('money_in'))}</td>"
+                   f"<td class='num {c}'>{_aud(net, 2)}</td></tr>")
+    return "".join(out)
+
+
+def render(venues, venue, latest, days, machines, key=""):
+    h = [_HEAD]
+    h.append('<div class=brand><span class=dot></span><h1>Clearpour</h1></div>')
+    name = latest["venue_name"] if latest else (venue or "Gaming")
+    h.append(f'<p class=sub>Gaming performance - {name}</p>')
+
+    if len(venues) > 1:
+        chips = []
+        for v in venues:
+            on = "on" if v["venue"] == venue else ""
+            qs = f'?venue={v["venue"]}' + (f'&key={key}' if key else "")
+            chips.append(f'<a class="{on}" href="{qs}">{v["venue_name"]}</a>')
+        h.append('<div class=venues>' + "".join(chips) + '</div>')
+
+    if not latest:
+        h.append('<div class=card>No gaming data yet for this venue. It will appear '
+                 'here after the first daily report is ingested.</div></div></body></html>')
+        return "".join(h)
+
+    ld = latest
+    gp = ld.get("gross_profit")
+    h.append(f'<span class=pill>Trading day {ld["business_date"]}</span>')
+    h.append('<div class=kpis style="margin-top:12px">')
+    def kpi(lab, val, cls=""):
+        return f'<div class="card kpi"><div class=lab>{lab}</div><div class="val {cls}">{val}</div></div>'
+    gcls = "pos" if (gp or 0) >= 0 else "neg"
+    h.append(kpi("Net gaming profit", _aud(gp), gcls))
+    h.append(kpi("Turnover", _aud(ld.get("turnover"))))
+    h.append(kpi("Hold %", f'{ld.get("hold_pct","-")}%' if ld.get("hold_pct") is not None else "-"))
+    h.append(kpi("Banking figure", _aud(ld.get("banking_figure"), 2)))
+    h.append(kpi("Machines", f'{ld.get("machine_count","-")}'))
+    h.append(kpi("Machines at a loss", f'{ld.get("negative_count","-")}',
+                 "neg" if (ld.get("negative_count") or 0) else ""))
+    h.append('</div>')
+
+    h.append('<div class="sec"><h2>Net profit - last 30 trading days</h2>'
+             '<div class=card>' + _trend_svg(days) + '</div></div>')
+
+    top = machines[:5]
+    bottom = list(reversed(machines[-5:])) if len(machines) > 5 else []
+    h.append('<div class="sec"><h2>Top performers</h2><div class=card><table>'
+             '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
+             + _machine_rows(top) + '</table></div></div>')
+    if bottom:
+        h.append('<div class="sec"><h2>Underperformers</h2><div class=card><table>'
+                 '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
+                 + _machine_rows(bottom) + '</table></div></div>')
+
+    h.append('<div class="sec"><h2>All machines</h2><div class=card><table>'
+             '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
+             + _machine_rows(machines) + '</table></div></div>')
+
+    h.append('<p class=foot>Clearpour - gaming data from Utopia Global Eye daily reports. '
+             'Figures reconcile to the venue Management Summary.</p>')
+    h.append('</div></body></html>')
+    return "".join(h)
