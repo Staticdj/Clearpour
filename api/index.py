@@ -279,6 +279,30 @@ def gaming_summary(request: Request):
     }
 
 
+@app.get("/api/gaming/seed")
+def gaming_seed(request: Request):
+    """One-time backfill: ingest the bundled seed_payloads.json. Token-protected,
+    GET so it can be triggered from the Vercel fetch tool. Removed after seeding."""
+    _check_ingest_token(request)
+    import json as _json
+    path = os.path.join(ROOT, "seed_payloads.json")
+    if not os.path.exists(path):
+        return {"ok": False, "error": "no seed file"}
+    bodies = _json.load(open(path))
+    out = []
+    for b in bodies:
+        try:
+            res = gi.store_day(
+                STORE, b.get("venue"), b.get("businessDate"), b.get("summary") or {},
+                b.get("machines") or [], machine_count=b.get("machineCount"),
+                total_net=b.get("totalNet"), negative_count=b.get("negativeCount"),
+                account=b.get("account"))
+            out.append(res)
+        except Exception as e:
+            out.append({"businessDate": b.get("businessDate"), "error": str(e)})
+    return {"ok": True, "seeded": out}
+
+
 @app.get("/dashboard")
 def dashboard(request: Request):
     """Server-rendered gaming dashboard. Access: a logged-in account session, or
