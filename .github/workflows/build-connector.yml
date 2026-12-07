@@ -37,6 +37,26 @@ jobs:
           --add-data "pos/swiftpos.json;pos"
           clearpour.py
 
+      # --- Code signing (inert until you configure it) -------------------
+      # Skipped unless the repo variable SIGNING_ENABLED == 'true'. Once you set
+      # up Azure Trusted Signing and add the secrets/vars (see connector/SIGNING.md),
+      # every build is signed automatically and the SmartScreen warning goes away.
+      - name: Sign ClearpourSetup.exe (Azure Trusted Signing)
+        if: ${{ vars.SIGNING_ENABLED == 'true' }}
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\connector\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
