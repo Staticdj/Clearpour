@@ -158,8 +158,8 @@ def _pos_section(h, pos_latest, pos_days):
     h.append(kpi("Staff flags to review", str(fl)))
     h.append('</div>')
     if len([d for d in pos_days if (d.get("sales_inc") or 0)]) > 1:
-        h.append('<div class="sec"><h2>Sales - last 30 days</h2>'
-                 '<div class=card>' + _trend_svg(pos_days, "sales_inc") + '</div></div>')
+        h.append('<details class=sub open><summary>Sales - last 30 days</summary>'
+                 '<div class=body>' + _trend_svg(pos_days, "sales_inc") + '</div></details>')
     h.append('</div></details>')
 
 
@@ -211,18 +211,17 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
                  "neg" if (ld.get("negative_count") or 0) else ""))
     h.append('</div>')
 
-    h.append('<div class="sec"><h2>Net profit - last 30 trading days</h2>'
-             '<div class=card>' + _trend_svg(days) + '</div></div>')
+    _hdr = '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
+    h.append('<details class=sub open><summary>Net profit - last 30 days</summary>'
+             '<div class=body>' + _trend_svg(days) + '</div></details>')
 
     top = machines[:5]
     bottom = list(reversed(machines[-5:])) if len(machines) > 5 else []
-    h.append('<div class="sec"><h2>Top performers</h2><div class=card><table>'
-             '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
-             + _machine_rows(top) + '</table></div></div>')
+    h.append('<details class=sub open><summary>Top performers</summary><div class=body><table>'
+             + _hdr + _machine_rows(top) + '</table></div></details>')
     if bottom:
-        h.append('<div class="sec"><h2>Underperformers</h2><div class=card><table>'
-                 '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
-                 + _machine_rows(bottom) + '</table></div></div>')
+        h.append('<details class=sub open><summary>Underperformers</summary><div class=body><table>'
+                 + _hdr + _machine_rows(bottom) + '</table></div></details>')
 
     h.append(f'<details class=sub><summary>All machines ({len(machines)})</summary><div class=body><table>'
              '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
