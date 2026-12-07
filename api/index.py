@@ -279,27 +279,6 @@ def gaming_summary(request: Request):
     }
 
 
-@app.get("/api/gaming/seed")
-def gaming_seed(request: Request):
-    """One-time backfill: ingest bundled seed_payloads.json. Removed after use."""
-    _check_ingest_token(request)
-    import json as _json
-    path = os.path.join(ROOT, "seed_payloads.json")
-    if not os.path.exists(path):
-        return {"ok": False, "error": "no seed file"}
-    out = []
-    for b in _json.load(open(path)):
-        try:
-            out.append(gi.store_day(
-                STORE, b.get("venue"), b.get("businessDate"), b.get("summary") or {},
-                b.get("machines") or [], machine_count=b.get("machineCount"),
-                total_net=b.get("totalNet"), negative_count=b.get("negativeCount"),
-                account=b.get("account")))
-        except Exception as e:
-            out.append({"businessDate": b.get("businessDate"), "error": str(e)})
-    return {"ok": True, "count": len(out), "seeded": out}
-
-
 @app.get("/login")
 def login_page():
     return FileResponse(os.path.join(WEB, "login.html"))
