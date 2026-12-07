@@ -16,6 +16,7 @@ Configuration is via environment variables (set them in the Vercel dashboard):
 """
 import os
 import sys
+import json
 import base64
 import secrets
 
@@ -31,6 +32,7 @@ import billing
 import mailer
 import gaming_ingest as gi
 import gaming_dashboard
+import resend_inbound
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -54,6 +56,7 @@ CFG = {
         "from": _env("MAIL_FROM", "Clearpour <onboarding@resend.dev>"),
     },
     "ingestToken": _env("GAMING_INGEST_TOKEN"),
+    "resendWebhookSecret": _env("RESEND_WEBHOOK_SECRET"),
 }
 def _db_url():
     # Prefer the pooled standard Postgres string (best for serverless). Skip any
@@ -241,6 +244,39 @@ async def gaming_ingest_pdf(request: Request):
                                         venue_hint=(body.get("venue") or "").strip() or None)
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Parse/store error: {e}")
+    return {"ok": True, **res}
+
+
+@app.post("/api/resend/inbound")
+async def resend_inbound_webhook(request: Request):
+    """Resend posts here when a forwarded Utopia email is received. Verify the
+    Svix signature, pull the two report PDFs from their download URLs, parse and
+    store. Returns 200 on success; logs a compact summary for observability."""
+    raw = (await request.body()).decode("utf-8", "replace")
+    secret = CFG.get("resendWebhookSecret")
+    if not resend_inbound.verify_svix(secret, request.headers, raw):
+        raise HTTPException(status_code=401, detail="Invalid webhook signature.")
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Bad JSON.")
+    etype = payload.get("type")
+    if etype and "received" not in etype:
+        return {"ok": True, "ignored": etype}
+    summary = resend_inbound.summarize_payload(payload)
+    print("[resend-inbound]", json.dumps(summary))
+    pdfs = resend_inbound.extract_pdfs(payload, gi.classify)
+    if "summary" not in pdfs or "clearance" not in pdfs:
+        print("[resend-inbound] missing PDFs:", json.dumps(
+            {k: (len(v) if isinstance(v, bytes) else v) for k, v in pdfs.items()}))
+        # 200 so Resend doesn't retry forever on a non-gaming email
+        return {"ok": False, "reason": "both report PDFs not found", "got": list(pdfs.keys())}
+    try:
+        res = gi.ingest_pdfs(STORE, pdfs["summary"], pdfs["clearance"], account="golden-crown")
+    except Exception as e:
+        print("[resend-inbound] ingest error:", repr(e))
+        raise HTTPException(status_code=500, detail=f"Ingest error: {e}")
+    print("[resend-inbound] ingested", json.dumps(res))
     return {"ok": True, **res}
 
 
