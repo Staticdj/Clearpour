@@ -1,0 +1,103 @@
+{
+  "businessName": "Golden Crown Hotels",
+  "appBaseUrl": "https://app.clearpour.com.au",
+  "license": {
+    "_comment": "On-site licence check. When enabled, this connector checks the Clearpour cloud that the account is still paid, and disables the app if not (with an offline grace window so a dropped connection doesn't lock out a paying venue). Leave enabled=false for an internal/comped install. 'key' is the account's licence key from the cloud (/api/account shows it); 'cloudUrl' is your hosted cloud layer.",
+    "enabled": false,
+    "cloudUrl": "https://clearpour.com.au",
+    "key": "",
+    "checkEveryHours": 6,
+    "graceHours": 72
+  },
+  "billing": {
+    "_comment": "SaaS sign-up + Stripe trials. Leave enabled=false for a single-venue/internal install (e.g. Golden Crown) - then nothing here applies. Turn on for the hosted product. secretKey/priceId/webhookSecret come from your Stripe dashboard; priceId is a recurring per-venue price. Comp an account (free, no billing) with: python server.py comp <email>",
+    "enabled": false,
+    "dbPath": "clearpour.db",
+    "secretKey": "",
+    "priceId": "",
+    "webhookSecret": "",
+    "trialDays": 14
+  },
+
+  "cloud": {
+    "_comment": "Daily POS push to the Clearpour cloud dashboard (pos_push.py). pushUrl is the hosted cloud layer; ingestToken is the GAMING_INGEST_TOKEN from Vercel (shared ingest secret). account tags which business this data belongs to. The connector auto-discovers every site in the database and pushes one summary per venue.",
+    "pushUrl": "https://clearpour.vercel.app",
+    "ingestToken": "PUT-YOUR-cpk_-INGEST-TOKEN-HERE",
+    "account": "golden-crown"
+  },
+
+  "posProfile": "idealpos",
+  "_posProfile_comment": "Which POS this install reads. Options are defined in pos/profiles.json (idealpos, swiftpos, ...). Leaving the old 'mappingPath' below also still works and means idealpos.",
+  "mappingPath": "idealpos-map.json",
+  "dayStartHour": 4,
+
+  "host": "127.0.0.1",
+  "port": 8080,
+  "httpsOnly": true,
+  "sessionHours": 12,
+  "sessionSecret": "PUT-A-LONG-RANDOM-STRING-HERE",
+
+  "db": {
+    "server": "TRENT\\IDEALSQL",
+    "database": "IPSTransaction",
+    "user": "idealpos_readonly",
+    "password": "CHANGE-ME",
+    "driver": "ODBC Driver 17 for SQL Server",
+    "queryTimeout": 120,
+    "connectTimeout": 10
+  },
+
+  "ai": {
+    "provider": "claude",
+    "key": "",
+    "model": "claude-sonnet-5-5",
+    "localUrl": "http://localhost:11434/v1",
+    "localModel": "qwen3:30b-a3b"
+  },
+
+  "flags": {
+    "VoidSale": 50,
+    "Refund": 50,
+    "ItemVoid": 250,
+    "Discount": 250,
+    "NoSale": 30,
+    "OutlierX": 2.5,
+    "MinSales": 200
+  },
+
+  "venueMeta": {
+    "_comment": "Lat/lon per venue (names must match the Idealpos site names) so the Manager's Brief can fetch the weather. Free, no key (Open-Meteo).",
+    "Area Hotel": { "lat": -34.2899, "lon": 146.0564 },
+    "Hotel Leeton": { "lat": -34.5600, "lon": 146.4000 },
+    "Clubhouse Hotel": { "lat": -34.8400, "lon": 148.9100 },
+    "Yenda Hotel": { "lat": -34.2560, "lon": 146.1900 },
+    "The Royal Hotel": { "lat": -34.8400, "lon": 148.9100 }
+  },
+
+  "rostering": {
+    "_comment": "provider = none | roubler | tanda. Read-only roster reads only, to compare planned staffing against forecast demand in the Manager's Brief. Golden Crown uses Roubler. Run roubler_connect.py once to create roubler_token.json, then set provider to 'roubler'.",
+    "provider": "none",
+    "roubler": {
+      "clientId": "",
+      "clientSecret": "",
+      "companyId": "",
+      "env": "prod",
+      "region": "au",
+      "tokenFile": "roubler_token.json",
+      "venueMap": {
+        "Area Hotel": "",
+        "Hotel Leeton": "",
+        "Clubhouse Hotel": "",
+        "Yenda Hotel": "",
+        "The Royal Hotel": ""
+      }
+    },
+    "tanda": {
+      "token": "",
+      "base": "https://my.tanda.co",
+      "venueMap": { "Area Hotel": 0 }
+    }
+  },
+
+  "users": []
+}

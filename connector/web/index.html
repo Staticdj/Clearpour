@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Idealpos Inquiry</title>
+<style>
+:root{--bg:#F3F4F6;--card:#fff;--ink:#111827;--mut:#6B7280;--line:#E5E7EB;--blue:#2563EB;--red:#B91C1C;--amber:#B45309;--green:#15803D}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;-webkit-text-size-adjust:100%}
+.hide{display:none!important}
+button{font:inherit;cursor:pointer}
+input,select{font:inherit}
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.loginbox{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px;width:100%;max-width:360px}
+.loginbox h1{font-size:20px;margin:0 0 4px}
+.loginbox p{color:var(--mut);margin:0 0 18px;font-size:13px}
+.loginbox input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+.btn{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:11px 16px;width:100%;font-weight:600}
+.err{color:var(--red);font-size:13px;margin-top:8px;min-height:18px}
+/* app */
+header{position:sticky;top:0;background:#111827;color:#fff;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));z-index:10}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hrow .biz{font-weight:600}
+.hrow .sub{font-size:11px;color:#9CA3AF}
+.lo{background:#374151;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:12px}
+.hright{display:flex;align-items:center;gap:8px}
+.bell{position:relative;background:#374151;border:0;border-radius:8px;padding:6px 9px;color:#fff;display:flex;align-items:center}
+.bell svg{width:18px;height:18px;display:block;fill:currentColor}
+.badge{position:absolute;top:-6px;right:-6px;background:#EF4444;color:#fff;border-radius:999px;min-width:17px;height:17px;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;line-height:1}
+nav button{position:relative}
+nav .badge{top:4px;right:18px}
+.filters{display:flex;gap:8px;margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.filters select,.venbtn{background:#1F2937;color:#fff;border:1px solid #374151;border-radius:8px;padding:7px 10px;font-size:13px;white-space:nowrap}
+main{padding:12px 12px 90px;max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.summary{font-size:14px;line-height:1.5}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.kpi .l{color:var(--mut);font-size:12px}
+.kpi .v{font-size:22px;font-weight:600;margin:3px 0}
+.chg{font-size:12px}.up{color:var(--green)}.dn{color:var(--red)}
+.h2{font-weight:600;font-size:15px;margin:0 0 2px}
+.sub2{color:var(--mut);font-size:12px;margin-bottom:10px}
+.vrow{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin:7px 0}
+.vbar{height:8px;background:var(--blue);border-radius:4px;margin-top:3px}
+.vname{font-size:13px}
+.vval{font-size:13px;font-weight:600;text-align:right}
+.hours{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:6px}
+.hbar{flex:1;background:#93C5FD;border-radius:3px 3px 0 0;min-height:2px}
+.hbar.pk{background:var(--blue)}
+.hx{display:flex;gap:3px;color:var(--mut);font-size:9px;margin-top:3px}
+.hx span{flex:1;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 5px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:500;font-size:11px}
+.flagcard{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:12px;padding:12px;margin-bottom:10px}
+.flagcard.High{border-left-color:var(--red)}
+.lvl{font-size:10px;font-weight:700;letter-spacing:.03em}
+.lvl.High{color:var(--red)}.lvl.Medium{color:var(--amber)}
+.why{color:var(--mut);font-size:13px;margin:4px 0 8px}
+.mini{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut)}
+.alert{background:#FEF2F2;border-color:#FECACA}
+.alert .h2{color:var(--red)}
+.askbar{display:flex;gap:8px;margin-bottom:12px}
+.askbar input{flex:1;padding:11px;border:1px solid var(--line);border-radius:10px}
+.askbar button{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:0 16px;font-weight:600}
+.ex{display:inline-block;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:999px;padding:6px 11px;font-size:12px;margin:0 6px 6px 0}
+.ans{white-space:pre-wrap;font-size:14px;line-height:1.5}
+.qh{font-weight:600;margin-bottom:6px}
+details{margin-top:8px}summary{color:var(--mut);font-size:12px}
+pre{background:#F9FAFB;border:1px solid var(--line);border-radius:8px;padding:8px;overflow:auto;font-size:11px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;padding:10px 0;color:var(--mut);font-size:12px}
+nav button.on{color:var(--blue);font-weight:600}
+.loading{color:var(--mut);text-align:center;padding:24px}
+.vpop{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20}
+.vpop .inner{background:#fff;width:100%;max-height:70vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+.vpop label{display:flex;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <form class="loginbox" onsubmit="doLogin(event)">
+    <h1>Idealpos Inquiry</h1>
+    <p>Sign in to view your venues.</p>
+    <input id="u" placeholder="Username" autocomplete="username" autocapitalize="none">
+    <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+    <button class="btn" type="submit">Sign in</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" class="hide">
+  <header>
+    <div class="hrow">
+      <div><div class="biz" id="biz">Idealpos</div><div class="sub" id="who"></div></div>
+      <div class="hright">
+        <button class="bell" onclick="go('flags')" aria-label="Review flags">
+          <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-5-1.6-1.6V10a5.4 5.4 0 0 0-4-5.2V4a1.4 1.4 0 0 0-2.8 0v.8A5.4 5.4 0 0 0 6.6 10v5.4L5 17a.8.8 0 0 0 .6 1.3h12.8A.8.8 0 0 0 19 17Z"/></svg>
+          <span class="badge hide" id="badgeBell">0</span>
+        </button>
+        <button class="lo" onclick="logout()">Sign out</button>
+      </div>
+    </div>
+    <div class="filters">
+      <select id="period" onchange="onFilter()">
+        <option>Today</option><option selected>Yesterday</option><option>This week</option>
+        <option>Last week</option><option>Last 7 days</option><option>This month</option>
+        <option>Last month</option><option>Last 30 days</option>
+      </select>
+      <button class="venbtn" id="venbtn" onclick="openVenues()">All venues</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="view-brief" class="hide"></div>
+    <div id="view-overview"></div>
+    <div id="view-flags" class="hide"></div>
+    <div id="view-ask" class="hide"></div>
+  </main>
+
+  <nav>
+    <button id="tab-brief" onclick="go('brief')">Brief</button>
+    <button id="tab-overview" class="on" onclick="go('overview')">Overview</button>
+    <button id="tab-flags" onclick="go('flags')">Flags<span class="badge hide" id="badgeTab">0</span></button>
+    <button id="tab-ask" class="on hide" onclick="go('ask')">Ask</button>
+  </nav>
+</div>
+
+<div id="vpop" class="vpop hide" onclick="if(event.target===this)closeVenues()">
+  <div class="inner">
+    <div style="font-weight:600;margin-bottom:8px">Venues</div>
+    <div id="vlist"></div>
+    <button class="btn" style="margin-top:12px" onclick="applyVenues()">Done</button>
+  </div>
+</div>
+
+<div id="block" class="hide" style="position:fixed;inset:0;background:#FBF7F1;z-index:200;display:flex;align-items:center;justify-content:center;padding:26px">
+  <div style="max-width:360px;text-align:center">
+    <div style="width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,#E8A33D,#C2560F);margin:0 auto 14px"></div>
+    <div style="font-size:21px;font-weight:700;margin-bottom:8px">Subscription inactive</div>
+    <p id="blockMsg" style="color:#6B5E50;font-size:14.5px"></p>
+    <a id="blockBtn" class="btn" style="display:inline-block;margin-top:6px">Update billing</a>
+  </div>
+</div>
+
+<script>
+let TAB='overview', VENUES=[], SELV=[], ASKED=false, ALERTS=0;
+let FLAGCACHE={key:null,data:null,pending:null};
+const $=s=>document.querySelector(s);
+const api=(u,o={})=>fetch(u,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));
+const money=n=>'$'+(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>(s==null?'':String(s)).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+async function init(){
+  const r=await api('/api/me'); if(!r.ok){showLogin();return;}
+  const me=await r.json();
+  if(!me.user){showLogin();return;}
+  // licence gate: if this install's subscription has lapsed, block the app
+  try{
+    const lic=await (await api('/api/license')).json();
+    if(lic.enabled && !lic.entitled){ showBlock(lic); return; }
+  }catch(e){}
+  $('#biz').textContent=me.business; $('#who').textContent=me.user;
+  if(me.askEnabled){$('#tab-ask').classList.remove('hide');}
+  $('#login').classList.add('hide'); $('#app').classList.remove('hide');
+  try{const v=await (await api('/api/venues')).json(); VENUES=v.venues||[];}catch(e){}
+  fetchFlags();
+  reload();
+}
+function showLogin(){$('#app').classList.add('hide');$('#login').classList.remove('hide');}
+function showBlock(lic){
+  $('#app').classList.add('hide'); $('#login').classList.add('hide');
+  $('#blockMsg').textContent = lic.reason ||
+    'Your Clearpour subscription is not active. Please update your billing to keep using the app.';
+  const b=$('#blockBtn'); const base=(lic.billingUrl||'').replace(/\/$/,'');
+  if(base){ b.href=base+'/signup'; b.style.display='inline-block'; } else { b.style.display='none'; }
+  $('#block').classList.remove('hide');
+}
+async function doLogin(e){
+  e.preventDefault(); $('#loginErr').textContent='';
+  const r=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('#u').value,password:$('#p').value})});
+  if(r.ok){init();}else{const d=await r.json().catch(()=>({}));$('#loginErr').textContent=d.detail||'Sign in failed';}
+}
+async function logout(){await api('/api/logout',{method:'POST'});showLogin();}
+
+function go(tab){
+  TAB=tab;
+  ['brief','overview','flags','ask'].forEach(t=>{
+    $('#view-'+t).classList.toggle('hide',t!==tab);
+    $('#tab-'+t).classList.toggle('on',t===tab);
+  });
+  if(tab==='ask'){if(!ASKED)renderAsk();}
+  else reload();
+}
+function qs(){
+  let s='period='+encodeURIComponent($('#period').value);
+  SELV.forEach(v=>s+='&venue='+encodeURIComponent(v));
+  return s;
+}
+function setBadge(d){
+  const n=(d&&d.flagged)||0; ALERTS=n;
+  document.querySelectorAll('.badge').forEach(b=>{b.textContent=n>99?'99+':n;b.classList.toggle('hide',!n);});
+}
+async function fetchFlags(force){
+  const key=qs();
+  if(!force&&FLAGCACHE.key===key&&FLAGCACHE.data)return FLAGCACHE.data;
+  if(FLAGCACHE.key===key&&FLAGCACHE.pending)return FLAGCACHE.pending;
+  FLAGCACHE={key:key,data:null,pending:
+    api('/api/flags?'+key).then(r=>r.json()).then(d=>{FLAGCACHE.data=d;FLAGCACHE.pending=null;setBadge(d);return d;})};
+  return FLAGCACHE.pending;
+}
+function reload(){ if(TAB==='overview')loadOverview(); else if(TAB==='flags')loadFlags(); else if(TAB==='brief')loadBrief(); else fetchFlags(); }
+
+/* ---------- Manager's Brief ---------- */
+async function loadBrief(){
+  const el=$('#view-brief'); el.innerHTML='<div class="loading">Building your brief…</div>';
+  try{
+    const d=await (await api('/api/brief?'+qs())).json();
+    if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
+    let h=card("Manager's brief", esc(d.period)+(d.source==='ai'?'':' · auto summary'),
+      '<div class="ans">'+esc(d.brief||'')+'</div>');
+    if(d.events&&d.events.length){
+      h+='<div class="card"><div class="h2">Coming up</div><div class="sub2">Holidays & trade days in the next 3 weeks</div>'+
+        d.events.map(e=>`<div style="margin:7px 0"><b>${esc(e.date)}</b> <span style="color:var(--mut)">${esc(e.dow)}</span> — ${esc(e.name)}<div style="color:var(--mut);font-size:12px">${esc(e.note)}</div></div>`).join('')+'</div>';
+    }
+    (d.weather||[]).forEach(w=>{
+      h+=card('Weather — '+esc(w.venue||'venue'),'Next 7 days',
+        (w.summary||[]).map(s=>`<div style="margin:3px 0">${esc(s)}</div>`).join(''));
+    });
+    const r=d.rostering||{};
+    if(r.provider&&r.provider!=='none'&&(r.venues||[]).length){
+      h+=card('Rostered ahead','From '+esc(r.venues[0].source),
+        r.venues.map(v=>`<div class="vrow"><span class="vname">${esc(v.venue)}</span><span class="vval">${v.hours}h${v.cost!=null?' · '+money(v.cost):''}</span></div>`).join(''));
+    }
+    el.innerHTML=h;
+  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e)+'</div>';}
+}
+
+/* ---------- Overview ---------- */
+async function loadOverview(){
+  const el=$('#view-overview'); el.innerHTML='<div class="loading">Loading…</div>';
+  try{
+    const d=await (await api('/api/overview?'+qs())).json();
+    if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
+    let h='';
+    const maxv=Math.max(1,...(d.venues||[]).map(v=>v.sales));
+    const maxh=Math.max(1,...(d.hours||[]).map(x=>x.sales));
+    h+='<div class="kpis">'+(d.kpis||[]).map(k=>`<div class="kpi"><div class="l">${esc(k.label)}</div><div class="v">${esc(k.value)}</div>${chg(k)}</div>`).join('')+'</div>';
+    // flags alert loaded separately
+    h+='<div id="ovflags"></div>';
+    if(d.venues){h+=card('How each venue is trading','Sales and change on the previous period',
+      d.venues.map(v=>`<div><div class="vrow"><span class="vname">${esc(v.name)}</span><span class="vval">${money(v.sales)} ${chgInline(v.change)}</span></div><div class="vbar" style="width:${Math.round(100*v.sales/maxv)}%"></div></div>`).join(''));}
+    if(d.hours&&d.hours.length){
+      const bars=d.hours.map(x=>`<div class="hbar ${x.sales>=maxh?'pk':''}" style="height:${Math.round(100*x.sales/maxh)}%"></div>`).join('');
+      const labs=d.hours.map(x=>`<span>${x.hour}</span>`).join('');
+      h+=card('When you are busy','Sales by hour, for rostering','<div class="hours">'+bars+'</div><div class="hx">'+labs+'</div>');
+    }
+    if(d.tenders&&d.tenders.length){
+      const maxt=Math.max(1,...d.tenders.map(t=>t.amount));
+      const tot=d.tenderTotal||d.tenders.reduce((a,t)=>a+t.amount,0);
+      h+=card('Takings by tender','How the money came in',
+        d.tenders.map(t=>`<div><div class="vrow"><span class="vname">${esc(t.name)}</span><span class="vval">${money(t.amount)} <span style="color:var(--mut);font-size:11px">${Math.round(100*t.amount/tot)}%</span></span></div><div class="vbar" style="width:${Math.round(100*t.amount/maxt)}%"></div></div>`).join('')
+        + `<div style="margin-top:8px;font-weight:600;color:#374151">Total takings: ${money(tot)}</div>`);
+    }
+    if(d.items&&d.items.length){
+      h+=card('Top sellers','',tbl(['Description','Qty','Sales','GP %'],d.items.map(r=>[r.Description,fmt(r.Qty,0),fmt(r.Sales,2),r['GP %']==null?'-':r['GP %']])));
+    }
+    if(d.watch&&d.watch.length){
+      const keys=[...new Set(d.watch.flatMap(w=>Object.keys(w)))].filter(k=>!['clerk','total','amount'].includes(k));
+      h+=card('Staff watch list','Voids, refunds and no-sales by clerk',
+        tbl(['Clerk',...keys,'Amount'],d.watch.map(w=>[w.clerk,...keys.map(k=>fmt(w[k]||0,0)),money(w.amount)])));
+    }
+    el.innerHTML=h;
+    loadOvFlags();
+  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e)+'</div>';}
+}
+async function loadOvFlags(){
+  try{
+    const d=await fetchFlags();
+    if(!d.rows||!d.rows.length)return;
+    const top=d.rows.slice(0,4).map(r=>`<div style="margin:5px 0"><span class="lvl ${r.level}">${r.level.toUpperCase()}</span> ${esc(r.clerk)} — ${esc(r.why)}</div>`).join('');
+    $('#ovflags').innerHTML=`<div class="card alert"><div class="h2">${d.flagged} clerk(s) flagged for review</div><div style="margin-top:6px">${top}</div><button class="ex" style="margin-top:8px" onclick="go('flags')">Review all →</button></div>`;
+  }catch(e){}
+}
+
+/* ---------- Flags ---------- */
+async function loadFlags(){
+  const el=$('#view-flags'); el.innerHTML='<div class="loading">Checking…</div>';
+  try{
+    const d=await fetchFlags();
+    if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
+    let h='<div class="card summary">';
+    if(!d.rows.length){h+=`${esc(d.period)} — nothing flagged. Checked ${d.clerks} clerk(s) against the limits and their peers.`;}
+    else{h+=`${esc(d.period)} — <b>${d.flagged} clerk(s) flagged</b> (${d.high} higher priority), out of ${d.clerks} checked. These are prompts to look, not proof.`;}
+    h+='</div>';
+    h+=d.rows.map(r=>`<div class="flagcard ${r.level}">
+      <span class="lvl ${r.level}">${r.level.toUpperCase()}</span>
+      <div style="font-weight:600;font-size:16px">${esc(r.clerk)}${r.venue?' · '+esc(r.venue):''}</div>
+      <div class="why">${esc(r.why)}</div>
+      <div class="mini"><span>Sales ${money(r.sales)}</span><span>Void sales ${money(r.voidSales)}</span><span>Item voids ${money(r.itemVoids)}</span><span>Refunds ${money(r.refunds)}</span><span>Discounts ${money(r.discounts)}</span><span>No-sales ${r.noSales}</span></div>
+    </div>`).join('');
+    el.innerHTML=h;
+  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e)+'</div>';}
+}
+
+/* ---------- Ask ---------- */
+const EXAMPLES=['How did each venue trade vs the previous period?','Which clerks had the most voids and refunds?','Top 10 items by gross profit?','When are we busiest by hour?','Why are sales down vs the previous period?'];
+function renderAsk(){
+  ASKED=true;
+  $('#view-ask').innerHTML=`
+    <div class="askbar"><input id="askq" placeholder="Ask about your business…" onkeydown="if(event.key==='Enter')sendAsk()"><button onclick="sendAsk()">Ask</button></div>
+    <div class="card"><div class="sub2">Try one of these</div>${EXAMPLES.map(q=>`<span class="ex" onclick="askExample(this)">${esc(q)}</span>`).join('')}</div>
+    <div id="answers"></div>`;
+}
+function askExample(el){$('#askq').value=el.textContent;sendAsk();}
+async function sendAsk(){
+  const q=$('#askq').value.trim(); if(!q)return;
+  $('#askq').value='';
+  const box=document.createElement('div'); box.className='card';
+  box.innerHTML=`<div class="qh">${esc(q)}</div><div class="loading">Thinking…</div>`;
+  $('#answers').prepend(box);
+  try{
+    const d=await (await api('/api/ask',{method:'POST',body:JSON.stringify({question:q,period:$('#period').value,venues:SELV})})).json();
+    if(d.error){box.innerHTML=`<div class="qh">${esc(q)}</div><div class="ans" style="color:var(--red)">${esc(d.error)}</div>`;return;}
+    let h=`<div class="qh">${esc(q)}</div><div class="ans">${esc(d.answer||'(no answer)')}</div>`;
+    (d.tables||[]).forEach(t=>{
+      h+=`<div style="font-weight:600;margin:12px 0 4px">${esc(t.purpose)}</div>`;
+      h+=tbl(t.cols,t.rows.map(r=>t.cols.map(c=>r[c])));
+      h+=`<details><summary>Show the query</summary><pre>${esc(t.sql)}</pre></details>`;
+    });
+    box.innerHTML=h;
+  }catch(e){box.innerHTML=`<div class="qh">${esc(q)}</div><div class="ans" style="color:var(--red)">${esc(e)}</div>`;}
+}
+
+/* ---------- venue filter ---------- */
+function openVenues(){
+  $('#vlist').innerHTML=VENUES.map((v,i)=>`<label><input type="checkbox" ${SELV.length===0||SELV.includes(v)?'checked':''} value="${esc(v)}"> ${esc(v)}</label>`).join('')||'<div style="color:var(--mut)">No venue list available.</div>';
+  $('#vpop').classList.remove('hide');
+}
+function closeVenues(){$('#vpop').classList.add('hide');}
+function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; fetchFlags(); reload(); }
+function applyVenues(){
+  const chk=[...document.querySelectorAll('#vlist input:checked')].map(c=>c.value);
+  SELV=(chk.length===VENUES.length)?[]:chk;
+  $('#venbtn').textContent=SELV.length?SELV.length+' venue'+(SELV.length>1?'s':''):'All venues';
+  closeVenues(); onFilter();
+}
+
+/* ---------- helpers ---------- */
+function card(h2,sub,inner){return `<div class="card"><div class="h2">${esc(h2)}</div>${sub?`<div class="sub2">${esc(sub)}</div>`:''}${inner}</div>`;}
+function tbl(cols,rows){return '<table><tr>'+cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')+'</table>';}
+function fmt(n,d){n=Number(n);return isNaN(n)?'':n.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});}
+function chg(k){if(k.change==null)return '<div class="chg">&nbsp;</div>';const up=k.change>=0;const good=up===k.upGood;return `<div class="chg ${good?'up':'dn'}">${up?'▲':'▼'} ${Math.abs(k.change)}% vs previous</div>`;}
+function chgInline(c){if(c==null)return '';return `<span class="${c>=0?'up':'dn'}" style="font-size:12px">${c>=0?'+':''}${c}%</span>`;}
+
+init();
+</script>
+</body>
+</html>

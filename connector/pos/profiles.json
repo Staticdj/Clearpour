@@ -1,0 +1,42 @@
+{
+  "_comment": "Registry of POS systems Clearpour can read. Each profile points at a mapping file (for database-backed POS) or is marked as an API/planned connector. Set the active one with posProfile in config.json. Add a POS = add a profile here + its mapping file; nothing else in the app changes.",
+  "activeDefault": "idealpos",
+  "profiles": [
+    {
+      "id": "idealpos",
+      "vendor": "Idealpos",
+      "label": "Idealpos",
+      "connection": "sqlserver",
+      "status": "supported",
+      "mappingFile": "idealpos-map.json",
+      "notes": "Fully mapped and reconciled to the cent against Idealpos reports."
+    },
+    {
+      "id": "swiftpos",
+      "vendor": "SwiftPOS",
+      "label": "SwiftPOS (stub)",
+      "connection": "sqlserver",
+      "status": "stub",
+      "mappingFile": "pos/swiftpos.json",
+      "notes": "SCAFFOLD ONLY. Shows how a second SQL Server POS slots in. Every table and column name is a placeholder and must be verified against a real SwiftPOS database (use the mapping-discovery step) before it returns correct figures."
+    },
+    {
+      "id": "hl",
+      "vendor": "H&L",
+      "label": "H&L (planned)",
+      "connection": "sqlserver",
+      "status": "planned",
+      "mappingFile": null,
+      "notes": "H&L is SQL Server-backed and mappable the same way as Idealpos - add a mapping file to enable."
+    },
+    {
+      "id": "square",
+      "vendor": "Square",
+      "label": "Square (cloud / API)",
+      "connection": "api",
+      "status": "planned",
+      "mappingFile": null,
+      "notes": "Cloud POS - no database to connect to. Needs an API connector (a separate adapter), not a database mapping."
+    }
+  ]
+}

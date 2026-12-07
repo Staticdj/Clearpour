@@ -1,0 +1,78 @@
+{
+  "version": "swiftpos-stub-0.1",
+  "notes": "STUB / SCAFFOLD ONLY. This mirrors the Idealpos mapping's shape so SwiftPOS slots into Clearpour without code changes, but the table and column names below are PLACEHOLDERS guessed for illustration. Do NOT trust any figure from this profile until each name is verified against a real SwiftPOS SQL Server database (run the mapping-discovery step against the live DB, then correct these). Keys and their meaning are identical to the Idealpos mapping.",
+  "status": "stub",
+
+  "salesLines": {
+    "_verify": "Confirm the sale line + header tables and that amounts are tax-inclusive.",
+    "table": "(SELECT d.SaleID AS TransactionID, d.LineNo AS Line, d.ProductID AS StockItemID, d.Quantity AS ItemQuantity, d.LineTotal AS DiscountedAmount, d.TaxAmount AS VatAmount, d.CostTotal AS Cost, h.SaleDate AS TDate, h.ClerkID, h.LocationID AS TLocation, h.SiteID AS TSite FROM [dbo].[SaleDetail] d INNER JOIN [dbo].[SaleHeader] h ON h.SaleID = d.SaleID)",
+    "dateColumn": "TDate",
+    "qtyColumn": "ItemQuantity",
+    "amountColumn": "DiscountedAmount",
+    "discountColumn": "",
+    "taxColumn": "VatAmount",
+    "costColumn": "Cost",
+    "transIdColumn": "TransactionID",
+    "locationColumn": "TLocation",
+    "siteColumn": "TSite",
+    "amountIncludesTax": true,
+    "filter": "s.ProductID IS NOT NULL"
+  },
+
+  "financials": {
+    "_verify": "SwiftPOS may store authoritative per-sale totals in a summary/財 table; map it here like the Idealpos FuncSales source so headline money matches the POS reports exactly.",
+    "table": "(SELECT h.SaleID AS TransactionID, h.SaleDate AS TDate, h.LocationID AS TLocation, h.SiteID AS TSite, h.NetTotal AS SalesAmt, h.CostTotal AS CostAmt, (h.NetTotal - h.CostTotal) AS ProfitAmt FROM [dbo].[SaleHeader] h)",
+    "dateColumn": "TDate",
+    "filter": "",
+    "note": "STUB - verify the authoritative totals table/columns.",
+    "measures": [
+      {"name": "Sales", "expr": "SUM(CAST(s.SalesAmt AS decimal(18,2)))"},
+      {"name": "Cost", "expr": "SUM(CAST(s.CostAmt AS decimal(18,2)))"},
+      {"name": "GP", "expr": "SUM(CAST(s.ProfitAmt AS decimal(18,2)))"},
+      {"name": "Transactions", "expr": "SUM(CASE WHEN s.SalesAmt <> 0 THEN 1 ELSE 0 END)"}
+    ]
+  },
+
+  "tenders": {
+    "_verify": "Confirm the payments/tender table and how tender type names are stored.",
+    "from": "[dbo].[SalePayment] p INNER JOIN [dbo].[SaleHeader] h ON h.SaleID = p.SaleID LEFT JOIN [dbo].[TenderType] tt ON tt.TenderTypeID = p.TenderTypeID LEFT JOIN [dbo].[Site] st ON st.SiteID = h.SiteID LEFT JOIN [dbo].[Location] lo ON lo.LocationID = h.LocationID",
+    "dateColumn": "h.SaleDate",
+    "nameExpr": "tt.Description",
+    "amountColumn": "p.Amount",
+    "orderColumn": "tt.TenderTypeID",
+    "where": "p.Amount <> 0",
+    "venueExpr": "st.Description",
+    "locationExpr": "lo.Description",
+    "note": "STUB - verify tender table and names."
+  },
+
+  "measures": [
+    {"name": "Lines", "expr": "COUNT(*)"},
+    {"name": "Sales", "expr": "SUM(CAST(s.DiscountedAmount AS decimal(18,2)))"},
+    {"name": "Quantity", "expr": "SUM(CAST(s.ItemQuantity AS decimal(18,3)))"}
+  ],
+
+  "joins": {
+    "_verify": "Define the joins your dimensions reference, e.g. site/location lookups.",
+    "site": "LEFT JOIN [dbo].[Site] st ON st.SiteID = s.TSite",
+    "location": "LEFT JOIN [dbo].[Location] lo ON lo.LocationID = s.TLocation"
+  },
+
+  "dimensions": [
+    {"name": "Venue", "expr": "st.Description", "joins": ["site"]},
+    {"name": "Location", "expr": "lo.Description", "joins": ["location"]}
+  ],
+
+  "lists": {
+    "venues": "SELECT Description AS [Venue] FROM dbo.Site ORDER BY Description",
+    "locations": "SELECT lo.Description AS [Location], st.Description AS [Venue] FROM dbo.Location lo LEFT JOIN dbo.Site st ON st.SiteID = lo.SiteID ORDER BY st.Description, lo.Description"
+  },
+
+  "journal": {},
+  "activity": {},
+  "functionEvents": {
+    "_verify": "Map SwiftPOS's equivalent of voids / no-sales / refunds here so the Flags page works. Without this, flags won't run for SwiftPOS.",
+    "table": null
+  },
+  "savedQueries": []
+}

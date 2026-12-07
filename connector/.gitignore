@@ -1,0 +1,7 @@
+config.json
+*.log
+dist/
+build/
+__pycache__/
+*.spec
+roubler_token.json

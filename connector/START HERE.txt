@@ -1,0 +1,41 @@
+CLEARPOUR CONNECTOR  —  SETUP (about 5 minutes)
+================================================
+
+This sends your POS data to your Clearpour dashboard each morning.
+You only do this once, on a PC at the venue/head office that can reach
+the Idealpos database.
+
+--------------------------------------------------
+STEP 1  —  Install Python (one time)
+--------------------------------------------------
+  Go to:  https://www.python.org/downloads/
+  Click the big yellow "Download Python" button and run the installer.
+  ** On the FIRST screen, tick the box "Add python.exe to PATH" **  then
+  click Install.
+
+--------------------------------------------------
+STEP 2  —  Install the database driver (one time)
+--------------------------------------------------
+  Search the web for:  ODBC Driver 17 for SQL Server
+  Download it from Microsoft (the x64 .msi) and install with Next / Next.
+
+--------------------------------------------------
+STEP 3  —  Run the setup
+--------------------------------------------------
+  Double-click  setup.bat  (in this folder).
+  It will ask you for:
+     - your SQL server name   (e.g.  SERVER\IDEALSQL)
+     - your database name     (usually  IPSTransaction)
+     - a SQL username + password
+     - your Clearpour account key  (starts with  cpk_ )
+  Then it tests the connection, lists your venues, schedules itself to run
+  every morning, and sends the first update.
+
+  That's it — you're done. Open your Clearpour dashboard and each venue now
+  shows its Point of Sale panel.
+
+--------------------------------------------------
+If something doesn't work
+--------------------------------------------------
+  The setup prints a clear message saying what to fix (usually the server
+  name or the login). The detailed guide is in INSTALL-headoffice.md.

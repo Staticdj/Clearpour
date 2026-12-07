@@ -1,0 +1,501 @@
+{
+  "version": 1,
+  "notes": "Standard mapping for the Idealpos IPSTransaction database (built from a live Idealpos v9 / SQL 2008 R2 database on 01/12/2026). For a central head office database, use the Idealpos site and Location breakdowns. Sales follow Idealpos's own FinancialSummaryReport rules: stock item lines with Vol <> -1; Sales = DiscountedAmount inc GST; ex GST = DiscountedAmount - VatAmount; cost = Cost x ItemQuantity. Compare one report against Idealpos before relying on it at a new business.",
+  "salesLines": {
+    "table": "(SELECT l.TransactionID, l.Line, l.TransactionTypeID, l.StockItemID, l.ItemQuantity, l.Vol, l.Amount, l.DiscountedAmount, l.VatAmount, l.Cost, l.PL, l.Department, l.ClerkID, t.[Date] AS TDate, t.POS AS TPOS, t.Cons, t.Location AS TLocation, t.Site AS TSite, t.CustomerID FROM [dbo].[TransactionsLine] l INNER JOIN [dbo].[Transactions] t ON t.ID = l.TransactionID)",
+    "dateColumn": "TDate",
+    "qtyColumn": "ItemQuantity",
+    "amountColumn": "DiscountedAmount",
+    "discountColumn": "",
+    "taxColumn": "VatAmount",
+    "costColumn": "",
+    "transIdColumn": "TransactionID",
+    "locationColumn": "",
+    "siteColumn": "",
+    "amountIncludesTax": true,
+    "filter": "s.StockItemID IS NOT NULL AND s.Vol <> -1"
+  },
+  "financials": {
+    "table": "(SELECT e.ID AS TransactionID, e.POS AS TPOS, e.Cons, e.Date AS TDate, e.CustomerID, e.Clerk AS ClerkID, e.Location AS TLocation, e.Site AS TSite, ISNULL(q.SalesAmt,0) AS SalesAmt, ISNULL(q.CostAmt,0) AS CostAmt, ISNULL(q.ProfitAmt,0) AS ProfitAmt FROM [dbo].[FuncSales] e LEFT JOIN (SELECT FuncSalesID, SUM(CASE WHEN FuncSalesAmountQuantityTypeID=1 THEN Amount ELSE 0 END) AS SalesAmt, SUM(CASE WHEN FuncSalesAmountQuantityTypeID=25 THEN Amount ELSE 0 END) AS CostAmt, SUM(CASE WHEN FuncSalesAmountQuantityTypeID=26 THEN Amount ELSE 0 END) AS ProfitAmt FROM [dbo].[FuncSalesAmountQuantity] WHERE FuncSalesAmountQuantityTypeID IN (1,25,26) GROUP BY FuncSalesID) q ON q.FuncSalesID=e.ID)",
+    "dateColumn": "TDate",
+    "filter": "",
+    "note": "Idealpos's own per-transaction figures (FuncSalesAmountQuantity: 1=Sales NETT incl GST, 25=Cost, 26=Profit). Matches the Financial Report. Header-level only: no item/department breakdown.",
+    "measures": [
+      {
+        "name": "Transactions",
+        "expr": "SUM(CASE WHEN s.SalesAmt <> 0 THEN 1 ELSE 0 END)"
+      },
+      {
+        "name": "Sales",
+        "expr": "SUM(CAST(s.SalesAmt AS decimal(18,2)))"
+      },
+      {
+        "name": "Cost",
+        "expr": "SUM(CAST(s.CostAmt AS decimal(18,2)))"
+      },
+      {
+        "name": "GP",
+        "expr": "SUM(CAST(s.ProfitAmt AS decimal(18,2)))"
+      },
+      {
+        "name": "Sales ex tax",
+        "expr": "SUM(CAST(s.CostAmt + s.ProfitAmt AS decimal(18,2)))"
+      },
+      {
+        "name": "Tax",
+        "expr": "SUM(CAST(s.SalesAmt - s.CostAmt - s.ProfitAmt AS decimal(18,2)))"
+      },
+      {
+        "name": "GP %",
+        "expr": "CAST(100.0 * SUM(s.ProfitAmt) / NULLIF(SUM(s.CostAmt + s.ProfitAmt), 0) AS decimal(9,1))"
+      },
+      {
+        "name": "Avg sale",
+        "expr": "CAST(SUM(s.SalesAmt) / NULLIF(SUM(CASE WHEN s.SalesAmt <> 0 THEN 1 ELSE 0 END), 0) AS decimal(18,2))"
+      }
+    ]
+  },
+  "tenders": {
+    "from": "[dbo].[FuncSales] e JOIN [dbo].[FuncSalesAmount] fa ON fa.FuncSalesID = e.ID JOIN [dbo].[FunctionDescriptors] fd ON fd.Code = 100 + fa.[Index] LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location",
+    "dateColumn": "e.[Date]",
+    "nameExpr": "fd.Description",
+    "amountColumn": "fa.Amount",
+    "orderColumn": "fa.[Index]",
+    "where": "fa.Amount <> 0",
+    "venueExpr": "st.Description",
+    "locationExpr": "lo.Description",
+    "note": "Takings by tender type (FuncSalesAmount by Index; names from FunctionDescriptors code 100+Index)."
+  },
+  "measures": [
+    {
+      "name": "Lines",
+      "expr": "COUNT(*)"
+    },
+    {
+      "name": "Transactions",
+      "expr": "COUNT(DISTINCT s.TransactionID)"
+    },
+    {
+      "name": "Qty",
+      "expr": "SUM(CAST(s.ItemQuantity AS decimal(18,3)))"
+    },
+    {
+      "name": "Gross sales",
+      "expr": "SUM(CAST(s.Amount AS decimal(18,2)))"
+    },
+    {
+      "name": "Discount",
+      "expr": "SUM(CAST(s.Amount - s.DiscountedAmount AS decimal(18,2)))"
+    },
+    {
+      "name": "Sales",
+      "expr": "SUM(CAST(s.DiscountedAmount AS decimal(18,2)))"
+    },
+    {
+      "name": "Tax",
+      "expr": "SUM(CAST(s.VatAmount AS decimal(18,2)))"
+    },
+    {
+      "name": "Sales ex tax",
+      "expr": "SUM(CAST(s.DiscountedAmount - s.VatAmount AS decimal(18,2)))"
+    },
+    {
+      "name": "Cost",
+      "expr": "SUM(CAST(s.Cost * s.ItemQuantity AS decimal(18,2)))"
+    },
+    {
+      "name": "GP",
+      "expr": "SUM(CAST((s.DiscountedAmount - s.VatAmount) - s.Cost * s.ItemQuantity AS decimal(18,2)))"
+    },
+    {
+      "name": "GP %",
+      "expr": "CAST(100.0 * SUM((s.DiscountedAmount - s.VatAmount) - s.Cost * s.ItemQuantity) / NULLIF(SUM(s.DiscountedAmount - s.VatAmount), 0) AS decimal(9,1))"
+    },
+    {
+      "name": "Avg sale",
+      "expr": "CAST(SUM(s.DiscountedAmount) / NULLIF(COUNT(DISTINCT s.TransactionID), 0) AS decimal(18,2))"
+    }
+  ],
+  "joins": {
+    "dept": "LEFT JOIN [dbo].[Departments] d ON d.Code = s.Department",
+    "grp": "LEFT JOIN [dbo].[Groups] g ON g.Code = d.[Group]",
+    "item": "LEFT JOIN [dbo].[StockItems] si ON si.ID = s.StockItemID",
+    "clerk": "LEFT JOIN [dbo].[Clerk] c ON c.ID = s.ClerkID",
+    "pos": "LEFT JOIN [dbo].[POSTerminals] pt ON pt.Code = s.TPOS",
+    "loc": "LEFT JOIN [dbo].[Locations] lo ON lo.Code = s.TLocation",
+    "site": "LEFT JOIN [dbo].[Sites] st ON st.Code = s.TSite",
+    "cust": "LEFT JOIN [dbo].[Customer] cu ON cu.ID = s.CustomerID"
+  },
+  "dimensions": [
+    {
+      "name": "Idealpos site",
+      "expr": "st.Description",
+      "joins": [
+        "site"
+      ]
+    },
+    {
+      "name": "Location",
+      "expr": "lo.Description",
+      "joins": [
+        "loc"
+      ]
+    },
+    {
+      "name": "Terminal",
+      "expr": "CAST(s.TPOS AS varchar(10)) + ISNULL(' ' + pt.Description, '')",
+      "joins": [
+        "pos"
+      ]
+    },
+    {
+      "name": "Sales category",
+      "expr": "CASE g.FoodBeverage WHEN 1 THEN 'Food' WHEN 2 THEN 'Beverage' ELSE 'Other' END",
+      "joins": [
+        "dept",
+        "grp"
+      ]
+    },
+    {
+      "name": "Group",
+      "expr": "g.Description",
+      "joins": [
+        "dept",
+        "grp"
+      ]
+    },
+    {
+      "name": "Department",
+      "expr": "d.Description",
+      "joins": [
+        "dept"
+      ]
+    },
+    {
+      "name": "Stock item",
+      "expr": "si.Code",
+      "joins": [
+        "item"
+      ]
+    },
+    {
+      "name": "Description",
+      "expr": "si.Description",
+      "joins": [
+        "item"
+      ]
+    },
+    {
+      "name": "Clerk",
+      "expr": "ISNULL(c.Name, CAST(s.ClerkID AS varchar(20)))",
+      "joins": [
+        "clerk"
+      ]
+    },
+    {
+      "name": "Price level",
+      "expr": "'PL ' + CAST(s.PL AS varchar(5))",
+      "joins": []
+    },
+    {
+      "name": "Customer",
+      "expr": "NULLIF(LTRIM(RTRIM(ISNULL(cu.FirstName, '') + ' ' + ISNULL(cu.LastName, ''))), '')",
+      "joins": [
+        "cust"
+      ]
+    }
+  ],
+  "lists": {
+    "venues": "SELECT Description AS [Venue] FROM dbo.Sites WHERE isVisible = 1 AND Code <> 0 ORDER BY Description",
+    "locations": "SELECT lo.Description AS [Location], st.Description AS [Venue] FROM dbo.Locations lo LEFT JOIN dbo.Sites st ON st.Code = lo.Site WHERE ISNULL(lo.Deleted, 0) = 0 ORDER BY st.Description, lo.Description"
+  },
+  "journal": {
+    "table": "(SELECT l.TransactionID, l.Line, l.TransactionTypeID, l.StockItemID, l.TransactionLineTextLookupID, l.Code AS LCode, l.[Text], l.ItemQuantity, l.Vol, l.Amount, l.DiscountedAmount, l.PL, l.Department, l.ClerkID, t.Cons, t.POS, t.[Date], t.Location, t.Site, t.CustomerID FROM [dbo].[TransactionsLine] l INNER JOIN [dbo].[Transactions] t ON t.ID = l.TransactionID)",
+    "joins": "INNER JOIN [dbo].[TransactionType] tt ON tt.ID = j.TransactionTypeID LEFT JOIN [dbo].[StockItems] si ON si.ID = j.StockItemID LEFT JOIN [dbo].[TransactionsLineTextLookup] tl ON tl.ID = j.TransactionLineTextLookupID LEFT JOIN [dbo].[Clerk] c ON c.ID = j.ClerkID LEFT JOIN [dbo].[Customer] cu ON cu.ID = j.CustomerID LEFT JOIN [dbo].[Departments] d ON d.Code = j.Department LEFT JOIN [dbo].[Locations] lo ON lo.Code = j.Location LEFT JOIN [dbo].[Sites] st ON st.Code = j.Site",
+    "auditColumn": "Cons",
+    "posColumn": "POS",
+    "dateColumn": "Date",
+    "seqColumn": "Line",
+    "clerkColumn": "c.Name",
+    "customerColumn": "LTRIM(RTRIM(ISNULL(cu.FirstName, '') + ' ' + ISNULL(cu.LastName, '')))",
+    "stockCodeColumn": "si.Code",
+    "descriptionColumn": "CASE WHEN j.StockItemID IS NOT NULL THEN COALESCE(NULLIF(REPLACE(j.[Text], CHAR(167), si.Description), ''), si.Description) WHEN tl.Description IS NOT NULL THEN ISNULL(j.[Text], '') + tl.Description WHEN tt.Code = 'C' THEN LTRIM(RTRIM(ISNULL(cu.FirstName, '') + ' ' + ISNULL(cu.LastName, ''))) WHEN tt.Code = 'G' AND j.[Text] IS NULL THEN 'Table ' + j.LCode WHEN NULLIF(j.[Text], '') IS NULL THEN NULLIF(j.LCode, '') ELSE j.[Text] END",
+    "qtyColumn": "ItemQuantity",
+    "amountColumn": "Amount",
+    "departmentColumn": "d.Description",
+    "functionColumn": "tt.Code + ISNULL(' - ' + CASE WHEN tt.Code = 'SI' THEN 'Sale item' WHEN tt.Code = 'VSI' THEN 'Void item' WHEN tt.Code = 'RSI' THEN 'Refund item' WHEN tt.Code = 'VRSI' THEN 'Void refund item' WHEN tt.Code = 'NS' THEN 'No sale' WHEN tt.Code = 'DIS' THEN 'Discount' WHEN tt.Code = 'VDIS' THEN 'Void discount' WHEN tt.Code IN ('SD1','SD2') THEN 'Subtotal discount' WHEN tt.Code IN ('VSD1','VSD2') THEN 'Void subtotal discount' WHEN tt.Code = 'VM' THEN 'Void mode' WHEN tt.Code = 'WM' THEN 'Waste mode' WHEN tt.Code = 'WMI' THEN 'Waste mode item' WHEN tt.Code LIKE 'MAM%' THEN 'Mix and match' WHEN tt.Code LIKE 'T[0-9]%' THEN 'Tender' WHEN tt.Code = 'C' THEN 'Customer' WHEN tt.Code = 'G' THEN 'Table' WHEN tt.Code = 'RA' THEN 'Received on account' WHEN tt.Code = 'GVR' THEN 'Gift voucher redeemed' WHEN tt.Code = 'COUP' THEN 'Coupon' END, '')",
+    "tenderColumn": "CASE WHEN tt.Code LIKE 'T[0-9]%' THEN j.LCode END",
+    "priceLevelColumn": "PL",
+    "locationColumn": "lo.Description",
+    "siteColumn": "st.Description",
+    "tableColumn": "CASE WHEN tt.Code = 'G' THEN j.LCode END",
+    "itemLineFilter": "j.StockItemID IS NOT NULL AND j.Vol <> -1",
+    "saleTotalFilter": "tt.Code = 'XS'",
+    "voidFilter": "tt.Code LIKE 'V%'"
+  },
+  "activity": {
+    "table": "(SELECT a.ID, a.POS, a.[Date], a.Location, a.ClerkID, a.ClerkUser, a.Code, a.Amount, at.Code AS TypeCode FROM [dbo].[Activity] a LEFT JOIN [dbo].[ActivityType] at ON at.ID = a.ActivityTypeID)",
+    "joins": "OUTER APPLY (SELECT TOP 1 x.Data FROM [dbo].[ActivityData] x WHERE x.ActivityId = a.ID) ad LEFT JOIN [dbo].[Locations] lo ON lo.Code = a.Location LEFT JOIN [dbo].[Sites] st ON st.Code = lo.Site",
+    "dateColumn": "Date",
+    "posColumn": "POS",
+    "clerkColumn": "ClerkUser",
+    "descriptionColumn": "CASE a.TypeCode WHEN 'LOGI' THEN 'Logged In' WHEN 'LOGO' THEN 'Logged Out' WHEN 'SALE' THEN 'Transactions' WHEN 'VEST' THEN 'Void Entire Sale' WHEN 'SCRP' THEN 'Schedule Run' WHEN 'EMAI' THEN 'Email' WHEN 'EMAL' THEN 'Email' WHEN 'WEBO' THEN 'Web Order' ELSE a.TypeCode END + ' : ' + COALESCE(NULLIF(ad.Data, ''), NULLIF(a.Code, ''), a.ClerkUser, '')",
+    "typeColumn": "CASE a.TypeCode WHEN 'LOGI' THEN 'Logged In' WHEN 'LOGO' THEN 'Logged Out' WHEN 'SALE' THEN 'Transactions' WHEN 'VEST' THEN 'Void Entire Sale' WHEN 'SCRP' THEN 'Schedule Run' WHEN 'EMAI' THEN 'Email' WHEN 'EMAL' THEN 'Email' WHEN 'WEBO' THEN 'Web Order' ELSE a.TypeCode END",
+    "locationColumn": "lo.Description",
+    "siteColumn": "st.Description",
+    "tableColumn": "",
+    "saleFilter": "a.TypeCode IN ('SALE', 'KPSP')"
+  },
+  "functionEvents": [
+    {
+      "name": "Void",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 3 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Void sales",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 6 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Void mode",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 7 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Refund",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 4 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "No sale",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 5 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "% item discount",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 8 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "$ item discount",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 12 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Item discount",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 24 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "% subtotal discount",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 10 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Subtotal discount",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 23 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "% item surcharge",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 9 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "% subtotal surcharge",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 11 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Promotion",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 15 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Cash out",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 13 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Paid out",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 22 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Received on account",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 16 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Layby",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 14 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Points redemption",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 20 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    },
+    {
+      "name": "Rounding",
+      "table": "[dbo].[FuncSales]",
+      "joins": "INNER JOIN [dbo].[FuncSalesAmountQuantity] q ON q.FuncSalesID = e.ID AND q.FuncSalesAmountQuantityTypeID = 21 LEFT JOIN [dbo].[Clerk] c ON c.ID = e.Clerk LEFT JOIN [dbo].[Locations] lo ON lo.Code = e.Location LEFT JOIN [dbo].[Sites] st ON st.Code = e.Site",
+      "dateColumn": "Date",
+      "where": "q.Quantity <> 0 OR q.Amount <> 0",
+      "countColumn": "q.Quantity",
+      "amountColumn": "q.Amount",
+      "clerkExpr": "ISNULL(c.Name, CAST(e.Clerk AS varchar(20)))",
+      "locationColumn": "lo.Description",
+      "siteExpr": "st.Description"
+    }
+  ],
+  "savedQueries": [
+    {
+      "name": "Financial summary by site and location (Idealpos view)",
+      "sql": "-- Uses Idealpos's own FinancialSummaryReport view, so totals follow Idealpos's own rules.\nSELECT st.Description AS [Idealpos site], f.LOCDescription AS [Location],\n       COUNT(*) AS [Transactions], SUM(f.SalesQty) AS [Items],\n       SUM(f.SumSalesAmt) AS [Sales], SUM(f.SumNettSalesAmt) AS [Nett sales], SUM(f.SumTaxAmt) AS [GST],\n       SUM(f.SumNettSalesNoTaxAmt) AS [Nett ex GST], SUM(f.SumCostOfSalesAmt) AS [Cost of sales], SUM(f.SumMarginAmt) AS [Margin],\n       SUM(f.PromotionAmount) AS [Promotions], SUM(f.SumGuestsAmt) AS [Guests]\nFROM dbo.FinancialSummaryReport f\nLEFT JOIN dbo.Locations lo ON lo.Code = f.Location\nLEFT JOIN dbo.Sites st ON st.Code = lo.Site\nWHERE f.[Date] >= @From AND f.[Date] < @To {{VENUES:st.Description}} {{LOCATIONS:f.LOCDescription}}\nGROUP BY st.Description, f.LOCDescription\nORDER BY 1, 2"
+    },
+    {
+      "name": "Cash declaration",
+      "sql": "-- Expected / counted / variance per tender for each cash declaration (end of shift).\n-- Tender names come from FunctionDescriptors (TENDER n = code 100 + n).\nSELECT st.Description AS [Idealpos site], cd.POS, pt.Description AS [Terminal], cd.DateFrom AS [Shift from], cd.[Date] AS [Declared],\n       c.Name AS [Clerk], ISNULL(fd.Description, 'Tender ' + CAST(a.[Index] AS varchar(3))) AS [Tender],\n       SUM(CASE WHEN a.CashDeclarationAmountTypeID = 2 THEN a.Amount END) AS [Expected],\n       SUM(CASE WHEN a.CashDeclarationAmountTypeID = 1 THEN a.Amount END) AS [Counted],\n       SUM(CASE WHEN a.CashDeclarationAmountTypeID = 5 THEN a.Amount END) AS [Variance]\nFROM dbo.CashDeclaration cd\nJOIN dbo.CashDeclarationAmount a ON a.CashDeclarationID = cd.ID AND a.CashDeclarationAmountTypeID IN (1, 2, 5)\nLEFT JOIN dbo.FunctionDescriptors fd ON fd.Code = 100 + a.[Index]\nLEFT JOIN dbo.Sites st ON st.Code = cd.Site\nLEFT JOIN dbo.POSTerminals pt ON pt.Code = cd.POS\nLEFT JOIN dbo.Clerk c ON c.ID = cd.ClerkID\nWHERE cd.[Date] >= @From AND cd.[Date] < @To {{VENUES:st.Description}}\nGROUP BY st.Description, cd.ID, cd.POS, pt.Description, cd.DateFrom, cd.[Date], c.Name, fd.Description, a.[Index]\nORDER BY cd.[Date], cd.POS, a.[Index]"
+    },
+    {
+      "name": "Takings by tender",
+      "sql": "-- Takings per tender (TENDER n = FunctionDescriptors code 100 + n). 'In drawer' is what should be in the till after change.\nSELECT st.Description AS [Venue], ISNULL(fd.Description, 'Tender ' + CAST(a.[Index] AS varchar(3))) AS [Tender],\n       COUNT(*) AS [Payments], SUM(a.Amount) AS [Amount], SUM(a.Drawer) AS [In drawer]\nFROM dbo.FuncSales f\nJOIN dbo.FuncSalesAmount a ON a.FuncSalesID = f.ID\nLEFT JOIN dbo.FunctionDescriptors fd ON fd.Code = 100 + a.[Index]\nLEFT JOIN dbo.Sites st ON st.Code = f.Site\nLEFT JOIN dbo.Locations lo ON lo.Code = f.Location\nWHERE f.[Date] >= @From AND f.[Date] < @To AND (a.Amount <> 0 OR a.Drawer <> 0) {{VENUES:st.Description}} {{LOCATIONS:lo.Description}}\nGROUP BY st.Description, fd.Description, a.[Index]\nORDER BY 1, [Amount] DESC"
+    },
+    {
+      "name": "Line types used (journal)",
+      "sql": "-- How many journal lines of each Idealpos transaction type in the period\nSELECT tt.Code AS [Type], COUNT(*) AS [Lines], SUM(l.Amount) AS [Amount]\nFROM dbo.TransactionsLine l\nJOIN dbo.Transactions t ON t.ID = l.TransactionID\nJOIN dbo.TransactionType tt ON tt.ID = l.TransactionTypeID\nWHERE t.[Date] >= @From AND t.[Date] < @To\nGROUP BY tt.Code\nORDER BY [Lines] DESC"
+    },
+    {
+      "name": "Activity types used",
+      "sql": "SELECT at.Code AS [Type], COUNT(*) AS [Count], MIN(a.[Date]) AS [First], MAX(a.[Date]) AS [Last]\nFROM dbo.Activity a JOIN dbo.ActivityType at ON at.ID = a.ActivityTypeID\nWHERE a.[Date] >= @From AND a.[Date] < @To\nGROUP BY at.Code\nORDER BY [Count] DESC"
+    }
+  ]
+}
