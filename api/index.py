@@ -57,6 +57,7 @@ CFG = {
     },
     "ingestToken": _env("GAMING_INGEST_TOKEN"),
     "resendWebhookSecret": _env("RESEND_WEBHOOK_SECRET"),
+    "resendApiKey": _env("RESEND_API_KEY"),
 }
 def _db_url():
     # Prefer the pooled standard Postgres string (best for serverless). Skip any
@@ -265,7 +266,18 @@ async def resend_inbound_webhook(request: Request):
         return {"ok": True, "ignored": etype}
     summary = resend_inbound.summarize_payload(payload)
     print("[resend-inbound]", json.dumps(summary))
-    pdfs = resend_inbound.extract_pdfs(payload, gi.classify)
+    # Webhooks carry attachment metadata only -> fetch content via the API.
+    pdfs = {}
+    eid = resend_inbound.email_id(payload)
+    api_key = CFG.get("resendApiKey")
+    if eid and api_key:
+        try:
+            pdfs = resend_inbound.fetch_attachments_api(eid, api_key, gi.classify)
+        except Exception as e:
+            print("[resend-inbound] attachments API error:", repr(e))
+    # fallback: any download URLs embedded directly in the payload
+    if "summary" not in pdfs or "clearance" not in pdfs:
+        pdfs = {**resend_inbound.extract_pdfs(payload, gi.classify), **pdfs}
     if "summary" not in pdfs or "clearance" not in pdfs:
         print("[resend-inbound] missing PDFs:", json.dumps(
             {k: (len(v) if isinstance(v, bytes) else v) for k, v in pdfs.items()}))

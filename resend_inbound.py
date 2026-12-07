@@ -85,6 +85,37 @@ def download(url, timeout=30, max_bytes=8_000_000):
         return r.read(max_bytes)
 
 
+def email_id(payload):
+    """The received email's id, needed to call the attachments API."""
+    data = payload.get("data") or {}
+    for cand in (data.get("email") or {}, data):
+        if isinstance(cand, dict) and cand.get("id"):
+            return cand["id"]
+    return data.get("email_id")
+
+
+def fetch_attachments_api(eid, api_key, classify, timeout=30):
+    """Resend webhooks carry attachment metadata only; call the Attachments API
+    (GET /emails/receiving/{id}/attachments) for the signed download URLs, then
+    download the two report PDFs. Returns {'summary': bytes, 'clearance': bytes}."""
+    url = f"https://api.resend.com/emails/receiving/{eid}/attachments"
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {api_key}", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = json.loads(r.read().decode("utf-8", "replace"))
+    items = body.get("data") or body.get("attachments") or []
+    out = {}
+    for a in items:
+        kind = classify(a.get("filename") or a.get("name"))
+        durl = a.get("download_url") or a.get("url") or a.get("href")
+        if kind and durl and kind not in out:
+            try:
+                out[kind] = download(durl)
+            except Exception as e:
+                out[f"_err_{kind}"] = str(e)
+    return out
+
+
 def extract_pdfs(payload, classify):
     """Return {'summary': bytes, 'clearance': bytes} downloaded from the
     attachment URLs, using `classify(filename) -> 'summary'|'clearance'|None`."""
@@ -108,6 +139,7 @@ def summarize_payload(payload):
     atts = _attachments(payload)
     return {
         "type": payload.get("type"),
+        "email_id": email_id(payload),
         "from": email.get("from"),
         "to": email.get("to"),
         "subject": email.get("subject"),
