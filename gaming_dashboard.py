@@ -62,10 +62,14 @@ def locked_page():
 or open this page with your operator key.</p></div></div></body></html>"""
 
 
-def _trend_svg(days):
-    """Simple net-profit bar trend, oldest->newest (left->right)."""
+def _trend_svg(days, valkey=None):
+    """Simple bar trend, oldest->newest (left->right)."""
     rows = list(reversed(days))  # store returns newest first
-    vals = [(d["business_date"], d.get("total_net") or d.get("gross_profit") or 0) for d in rows]
+    def _v(d):
+        if valkey:
+            return d.get(valkey) or 0
+        return d.get("total_net") or d.get("gross_profit") or 0
+    vals = [(d["business_date"], _v(d)) for d in rows]
     if not vals:
         return "<p class=muted>No history yet.</p>"
     hi = max(abs(v) for _, v in vals) or 1
@@ -99,25 +103,80 @@ def _machine_rows(machines, cls=""):
     return "".join(out)
 
 
-def render(venues, venue, latest, days, machines, key=""):
+def _pct(v, nd=1):
+    if v is None:
+        return "-"
+    try:
+        return f"{float(v):.{nd}f}%"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def _chg(v):
+    """Small coloured change indicator, e.g. '▲ 6.2%'."""
+    if v is None:
+        return ""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return ""
+    arrow = "▲" if v >= 0 else "▼"
+    cls = "pos" if v >= 0 else "neg"
+    return f' <span class="{cls}" style="font-size:12px">{arrow} {abs(v):.1f}%</span>'
+
+
+def _pos_section(h, pos_latest, pos_days):
+    p = pos_latest
+    h.append(f'<div class="sec"><div class="row" style="justify-content:space-between;align-items:baseline">'
+             f'<h2>Point of sale</h2><span class=muted style="font-size:13px">Trading day {p["business_date"]}</span></div>')
+    h.append('<div class=kpis style="margin-top:4px">')
+    def kpi(lab, val, extra=""):
+        return (f'<div class="card kpi"><div class=lab>{lab}</div>'
+                f'<div class="val">{val}{extra}</div></div>')
+    h.append(kpi("Sales (inc GST)", _aud(p.get("sales_inc")), _chg(p.get("sales_change"))))
+    h.append(kpi("Transactions", f'{(p.get("transactions") or 0):,}', _chg(p.get("txn_change"))))
+    h.append(kpi("Average sale", _aud(p.get("avg_sale"), 2)))
+    h.append(kpi("Gross profit", _pct(p.get("gp_pct"))))
+    fl = p.get("flagged") or 0
+    h.append(kpi("Staff flags to review", str(fl)))
+    h.append('</div>')
+    if len([d for d in pos_days if (d.get("sales_inc") or 0)]) > 1:
+        h.append('<div class="sec" style="margin-top:14px"><h2>Sales - last 30 days</h2>'
+                 '<div class=card>' + _trend_svg(pos_days, "sales_inc") + '</div></div>')
+
+
+def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_days, machines, key=""):
     h = [_HEAD]
     h.append('<div class=brand><span class=dot></span><h1>Clearpour</h1></div>')
-    name = latest["venue_name"] if latest else (venue or "Gaming")
-    h.append(f'<p class=sub>Gaming performance - {name}</p>')
+    sel_name = next((v["name"] for v in canon_venues if v["canonical"] == selected), selected or "Venue")
+    h.append(f'<p class=sub>{sel_name}</p>')
 
-    if len(venues) > 1:
+    if len(canon_venues) > 1:
         chips = []
-        for v in venues:
-            on = "on" if v["venue"] == venue else ""
-            qs = f'?venue={v["venue"]}' + (f'&key={key}' if key else "")
-            chips.append(f'<a class="{on}" href="{qs}">{v["venue_name"]}</a>')
+        for v in canon_venues:
+            on = "on" if v["canonical"] == selected else ""
+            qs = f'?venue={v["canonical"]}' + (f'&key={key}' if key else "")
+            chips.append(f'<a class="{on}" href="{qs}">{v["name"]}</a>')
         h.append('<div class=venues>' + "".join(chips) + '</div>')
 
-    if not latest:
-        h.append('<div class=card>No gaming data yet for this venue. It will appear '
-                 'here after the first daily report is ingested.</div></div></body></html>')
+    if not pos_latest and not gaming_latest:
+        h.append('<div class=card>No data yet for this venue. POS data appears once the '
+                 'on-site connector runs; gaming appears after the first daily report.</div>'
+                 '</div></body></html>')
         return "".join(h)
 
+    if pos_latest:
+        _pos_section(h, pos_latest, pos_days)
+
+    if not gaming_latest:
+        h.append('<p class=foot>Clearpour'
+                 + ('' if key else ' &middot; <a href="/logout" style="color:#8f4d17">Sign out</a>')
+                 + '</p></div></body></html>')
+        return "".join(h)
+
+    # ---- gaming section ----
+    latest, days = gaming_latest, gaming_days
+    h.append('<div class="sec" style="margin-top:26px"><h2 style="font-size:20px">Gaming</h2></div>')
     ld = latest
     gp = ld.get("gross_profit")
     h.append(f'<span class=pill>Trading day {ld["business_date"]}</span>')

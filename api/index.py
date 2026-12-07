@@ -33,6 +33,7 @@ import mailer
 import gaming_ingest as gi
 import gaming_dashboard
 import resend_inbound
+import venues as venuelib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -292,6 +293,46 @@ async def resend_inbound_webhook(request: Request):
     return {"ok": True, **res}
 
 
+def _pos_store_one(d):
+    venue_name = (d.get("venue") or d.get("venueName") or "").strip()
+    bdate = (d.get("businessDate") or "").strip()
+    if not venue_name or not bdate:
+        return {"error": "venue and businessDate required", "venue": venue_name, "businessDate": bdate}
+    raw = store.slugify(venue_name)
+    canon, canon_name = venuelib.canonical(venue_name)
+    extra = d.get("extra")
+    if extra is not None and not isinstance(extra, str):
+        extra = json.dumps(extra)
+    row = {
+        "canonical": canon, "venue_name": venue_name,
+        "account": (d.get("account") or "").strip() or None,
+        "sales_inc": d.get("salesInc"), "sales_ex": d.get("salesEx"),
+        "transactions": d.get("transactions"), "avg_sale": d.get("avgSale"),
+        "gp_pct": d.get("gpPct"), "sales_change": d.get("salesChange"),
+        "txn_change": d.get("txnChange"), "flagged": d.get("flagged"),
+        "high_flags": d.get("highFlags"), "extra": extra,
+    }
+    store.pos_upsert_day(STORE, raw, bdate, row)
+    return {"venue": raw, "canonical": canon, "businessDate": bdate,
+            "salesInc": d.get("salesInc")}
+
+
+@app.post("/api/pos/ingest")
+async def pos_ingest(request: Request):
+    """The on-site connector POSTs per-venue daily POS summaries here (one or
+    many). Token-protected; idempotent per venue-day."""
+    _check_ingest_token(request)
+    body = await request.json()
+    days = body.get("days") if isinstance(body, dict) and "days" in body else [body]
+    out = []
+    for d in days:
+        try:
+            out.append(_pos_store_one(d))
+        except Exception as e:
+            out.append({"error": str(e), "businessDate": (d or {}).get("businessDate")})
+    return {"ok": True, "count": len(out), "stored": out}
+
+
 @app.get("/api/gaming/venues")
 def gaming_venues(request: Request):
     _check_ingest_token(request)
@@ -362,14 +403,44 @@ def dashboard(request: Request):
         CFG.get("ingestToken") and key == CFG["ingestToken"])
     if not allowed:
         return RedirectResponse("/login")
-    venue = request.query_params.get("venue") or None
-    venues = store.gaming_venues(STORE)
-    if not venue and venues:
-        venue = venues[0]["venue"]
-    days = store.gaming_days(STORE, venue, 30) if venue else []
-    latest = days[0] if days else None
-    machines = store.gaming_machines(STORE, venue, latest["business_date"]) if latest else []
-    html = gaming_dashboard.render(venues, venue, latest, days, machines, key=key)
+    # Build the canonical venue list from both gaming and POS sources.
+    gv = store.gaming_venues(STORE)
+    pv = store.pos_venues(STORE)
+    canon = {}
+    for r in gv:
+        c, name = venuelib.canonical(r.get("venue_name") or r["venue"])
+        canon.setdefault(c, {"canonical": c, "name": name, "gaming": [], "pos": []})
+        canon[c]["gaming"].append(r["venue"])
+    for r in pv:
+        c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
+        _, name = venuelib.canonical(r.get("venue_name") or r["venue"])
+        canon.setdefault(c, {"canonical": c, "name": name, "gaming": [], "pos": []})
+        canon[c]["pos"].append(r["venue"])
+    canon_list = sorted(canon.values(), key=lambda v: v["name"])
+
+    sel = request.query_params.get("venue")
+    if sel not in canon:
+        sel = canon_list[0]["canonical"] if canon_list else None
+
+    gaming_days = gaming_latest = machines = None
+    pos_days = pos_latest = None
+    if sel:
+        v = canon[sel]
+        # gaming: merge days across any raw gaming slugs for this canonical venue
+        gdays = []
+        for raw in v["gaming"]:
+            gdays += store.gaming_days(STORE, raw, 30)
+        gdays.sort(key=lambda d: d["business_date"], reverse=True)
+        gaming_days = gdays
+        gaming_latest = gdays[0] if gdays else None
+        if gaming_latest:
+            machines = store.gaming_machines(STORE, gaming_latest["venue"],
+                                             gaming_latest["business_date"])
+        pos_days = store.pos_days_by_canonical(STORE, sel, 30)
+        pos_latest = pos_days[0] if pos_days else None
+
+    html = gaming_dashboard.render(canon_list, sel, pos_latest, pos_days,
+                                   gaming_latest, gaming_days, machines, key=key)
     return HTMLResponse(html)
 
 

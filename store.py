@@ -83,6 +83,31 @@ def slugify(name):
     return s.strip('-') or 'venue'
 
 
+# One row per venue per trading day of POS (till) data, pushed up by the on-site
+# connector. `extra` holds JSON (top sellers, busy hours, tenders) for later use.
+DDL_POS_DAY = """
+CREATE TABLE IF NOT EXISTS pos_day (
+  venue          TEXT,
+  business_date  TEXT,
+  canonical      TEXT,
+  venue_name     TEXT,
+  account        TEXT,
+  sales_inc      DOUBLE PRECISION,
+  sales_ex       DOUBLE PRECISION,
+  transactions   INTEGER,
+  avg_sale       DOUBLE PRECISION,
+  gp_pct         DOUBLE PRECISION,
+  sales_change   DOUBLE PRECISION,
+  txn_change     DOUBLE PRECISION,
+  flagged        INTEGER,
+  high_flags     INTEGER,
+  extra          TEXT,
+  created        BIGINT,
+  PRIMARY KEY (venue, business_date)
+)
+"""
+
+
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
 
@@ -119,6 +144,7 @@ def init(path):
     _run(path, DDL)
     _run(path, DDL_GAMING_DAY)
     _run(path, DDL_GAMING_MACHINE)
+    _run(path, DDL_POS_DAY)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -243,3 +269,45 @@ def gaming_venues(path):
     return _run(path, "SELECT venue, MAX(venue_name) AS venue_name, "
                       "COUNT(*) AS days, MAX(business_date) AS latest "
                       "FROM gaming_day GROUP BY venue ORDER BY venue", fetch="all") or []
+
+
+# -------------------------------------------------------------------- pos ----
+_POS_COLS = ("venue", "business_date", "canonical", "venue_name", "account",
+             "sales_inc", "sales_ex", "transactions", "avg_sale", "gp_pct",
+             "sales_change", "txn_change", "flagged", "high_flags", "extra", "created")
+
+
+def pos_upsert_day(path, venue, business_date, row):
+    data = {"venue": venue, "business_date": business_date, "created": int(time.time())}
+    for c in _POS_COLS:
+        if c not in data:
+            data[c] = row.get(c)
+    cols = ", ".join(_POS_COLS)
+    ph = ", ".join("?" for _ in _POS_COLS)
+    updates = ", ".join(f"{c}=EXCLUDED.{c}" for c in _POS_COLS
+                        if c not in ("venue", "business_date"))
+    sql = (f"INSERT INTO pos_day ({cols}) VALUES ({ph}) "
+           f"ON CONFLICT (venue, business_date) DO UPDATE SET {updates}")
+    _run(path, sql, tuple(data[c] for c in _POS_COLS))
+
+
+def pos_days(path, venue=None, limit=60):
+    if venue:
+        return _run(path, "SELECT * FROM pos_day WHERE venue=? "
+                          "ORDER BY business_date DESC LIMIT ?", (venue, limit),
+                    fetch="all") or []
+    return _run(path, "SELECT * FROM pos_day ORDER BY business_date DESC LIMIT ?",
+                (limit,), fetch="all") or []
+
+
+def pos_days_by_canonical(path, canonical, limit=60):
+    return _run(path, "SELECT * FROM pos_day WHERE canonical=? "
+                      "ORDER BY business_date DESC LIMIT ?", (canonical, limit),
+                fetch="all") or []
+
+
+def pos_venues(path):
+    return _run(path, "SELECT venue, canonical, MAX(venue_name) AS venue_name, "
+                      "COUNT(*) AS days, MAX(business_date) AS latest "
+                      "FROM pos_day GROUP BY venue, canonical ORDER BY venue",
+                fetch="all") or []
