@@ -1,0 +1,49 @@
+<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Clearpour - Sign in</title>
+<link rel=preconnect href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
+<style>
+:root{--ink:#1c1a17;--muted:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;
+--copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;
+display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:30px 28px;width:100%;max-width:360px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.dot{width:14px;height:14px;border-radius:50%;background:linear-gradient(var(--copper),var(--teal))}
+h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:24px;margin:0}
+.sub{color:var(--muted);font-size:14px;margin:2px 0 22px}
+label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+input:focus{outline:none;border-color:var(--copper)}
+button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:10px;background:var(--copper);
+color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:var(--copper-d)}
+.err{color:#b23b2e;font-size:13px;margin-top:12px;min-height:18px}
+.foot{color:var(--muted);font-size:12px;margin-top:18px;text-align:center}
+</style></head><body>
+<form class=box onsubmit="return go(event)">
+  <div class=brand><span class=dot></span><h1>Clearpour</h1></div>
+  <p class=sub>Sign in to your gaming dashboard</p>
+  <label for=key>Access key</label>
+  <input id=key type=password autocomplete=current-password placeholder="Your venue access key" autofocus>
+  <button type=submit>Sign in</button>
+  <div class=err id=err></div>
+  <p class=foot>Gaming insights for your venue, updated daily.</p>
+</form>
+<script>
+async function go(e){
+  e.preventDefault();
+  const key=document.getElementById('key').value.trim();
+  const err=document.getElementById('err');
+  err.textContent='';
+  try{
+    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({key})});
+    if(r.ok){ location.href='/dashboard'; }
+    else { err.textContent='That key wasn’t recognised. Check and try again.'; }
+  }catch(_){ err.textContent='Something went wrong. Please try again.'; }
+  return false;
+}
+</script></body></html>

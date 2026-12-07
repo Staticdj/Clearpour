@@ -279,15 +279,62 @@ def gaming_summary(request: Request):
     }
 
 
+@app.get("/api/gaming/seed")
+def gaming_seed(request: Request):
+    """One-time backfill: ingest bundled seed_payloads.json. Removed after use."""
+    _check_ingest_token(request)
+    import json as _json
+    path = os.path.join(ROOT, "seed_payloads.json")
+    if not os.path.exists(path):
+        return {"ok": False, "error": "no seed file"}
+    out = []
+    for b in _json.load(open(path)):
+        try:
+            out.append(gi.store_day(
+                STORE, b.get("venue"), b.get("businessDate"), b.get("summary") or {},
+                b.get("machines") or [], machine_count=b.get("machineCount"),
+                total_net=b.get("totalNet"), negative_count=b.get("negativeCount"),
+                account=b.get("account")))
+        except Exception as e:
+            out.append({"businessDate": b.get("businessDate"), "error": str(e)})
+    return {"ok": True, "count": len(out), "seeded": out}
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(os.path.join(WEB, "login.html"))
+
+
+@app.post("/api/login")
+async def api_login(request: Request):
+    """Operator sign-in: entering the venue access key once sets a session cookie
+    so the dashboard isn't key-gated in the URL thereafter."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    key = (body.get("key") or "").strip()
+    if CFG.get("ingestToken") and key == CFG["ingestToken"]:
+        request.session["dash"] = True
+        return {"ok": True}
+    raise HTTPException(status_code=401, detail="Unrecognised access key.")
+
+
+@app.get("/logout")
+def logout(request: Request):
+    request.session.pop("dash", None)
+    return RedirectResponse("/login")
+
+
 @app.get("/dashboard")
 def dashboard(request: Request):
-    """Server-rendered gaming dashboard. Access: a logged-in account session, or
-    ?key=<ingest token> for internal/operator use."""
+    """Server-rendered gaming dashboard. Access: a signed-in session (operator key
+    or account), or ?key=<ingest token> for machine/internal use."""
     key = request.query_params.get("key", "")
-    allowed = bool(request.session.get("account_email")) or (
+    allowed = bool(request.session.get("dash")) or bool(request.session.get("account_email")) or (
         CFG.get("ingestToken") and key == CFG["ingestToken"])
     if not allowed:
-        return HTMLResponse(gaming_dashboard.locked_page(), status_code=401)
+        return RedirectResponse("/login")
     venue = request.query_params.get("venue") or None
     venues = store.gaming_venues(STORE)
     if not venue and venues:

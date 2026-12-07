@@ -152,6 +152,8 @@ def render(venues, venue, latest, days, machines, key=""):
              + _machine_rows(machines) + '</table></div></div>')
 
     h.append('<p class=foot>Clearpour - gaming data from Utopia Global Eye daily reports. '
-             'Figures reconcile to the venue Management Summary.</p>')
+             'Figures reconcile to the venue Management Summary.'
+             + ('' if key else ' &middot; <a href="/logout" style="color:#8f4d17">Sign out</a>')
+             + '</p>')
     h.append('</div></body></html>')
     return "".join(h)
