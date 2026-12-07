@@ -52,6 +52,23 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .brand{display:flex;align-items:center;gap:10px;margin-bottom:4px}
 .dot{width:12px;height:12px;border-radius:50%;background:linear-gradient(var(--copper),var(--teal))}
 .foot{margin-top:34px;color:var(--muted);font-size:12px}
+details.grp{border:1px solid var(--line);border-radius:14px;background:var(--card);margin-top:16px;overflow:hidden}
+details.grp>summary{list-style:none;cursor:pointer;padding:15px 16px;font-family:Fraunces,Georgia,serif;
+font-weight:600;font-size:19px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::after{content:"\\203A";font-size:22px;color:var(--muted);transition:transform .15s ease;transform:rotate(90deg)}
+details.grp[open]>summary::after{transform:rotate(-90deg)}
+details.grp>summary .when{font-family:Inter,sans-serif;font-weight:500;font-size:12px;color:var(--muted)}
+.grp .body{padding:2px 16px 16px}
+.grp .body .sec{margin-top:16px}
+.grp .body .kpis{margin:0}
+details.sub{border:1px solid var(--line);border-radius:12px;margin-top:14px;overflow:hidden}
+details.sub>summary{list-style:none;cursor:pointer;padding:12px 14px;font-weight:600;font-size:14px;
+display:flex;align-items:center;justify-content:space-between}
+details.sub>summary::-webkit-details-marker{display:none}
+details.sub>summary::after{content:"\\203A";font-size:18px;color:var(--muted);transition:transform .15s ease;transform:rotate(90deg)}
+details.sub[open]>summary::after{transform:rotate(-90deg)}
+.sub .body{padding:0 14px 12px}
 </style></head><body><div class=wrap>"""
 
 
@@ -127,9 +144,9 @@ def _chg(v):
 
 def _pos_section(h, pos_latest, pos_days):
     p = pos_latest
-    h.append(f'<div class="sec"><div class="row" style="justify-content:space-between;align-items:baseline">'
-             f'<h2>Point of sale</h2><span class=muted style="font-size:13px">Trading day {p["business_date"]}</span></div>')
-    h.append('<div class=kpis style="margin-top:4px">')
+    h.append('<details class=grp open><summary>Point of sale'
+             f'<span class=when>Trading day {p["business_date"]}</span></summary><div class=body>')
+    h.append('<div class=kpis>')
     def kpi(lab, val, extra=""):
         return (f'<div class="card kpi"><div class=lab>{lab}</div>'
                 f'<div class="val">{val}{extra}</div></div>')
@@ -141,8 +158,9 @@ def _pos_section(h, pos_latest, pos_days):
     h.append(kpi("Staff flags to review", str(fl)))
     h.append('</div>')
     if len([d for d in pos_days if (d.get("sales_inc") or 0)]) > 1:
-        h.append('<div class="sec" style="margin-top:14px"><h2>Sales - last 30 days</h2>'
+        h.append('<div class="sec"><h2>Sales - last 30 days</h2>'
                  '<div class=card>' + _trend_svg(pos_days, "sales_inc") + '</div></div>')
+    h.append('</div></details>')
 
 
 def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_days, machines, key=""):
@@ -176,11 +194,11 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
 
     # ---- gaming section ----
     latest, days = gaming_latest, gaming_days
-    h.append('<div class="sec" style="margin-top:26px"><h2 style="font-size:20px">Gaming</h2></div>')
     ld = latest
     gp = ld.get("gross_profit")
-    h.append(f'<span class=pill>Trading day {ld["business_date"]}</span>')
-    h.append('<div class=kpis style="margin-top:12px">')
+    h.append('<details class=grp open><summary>Gaming'
+             f'<span class=when>Trading day {ld["business_date"]}</span></summary><div class=body>')
+    h.append('<div class=kpis>')
     def kpi(lab, val, cls=""):
         return f'<div class="card kpi"><div class=lab>{lab}</div><div class="val {cls}">{val}</div></div>'
     gcls = "pos" if (gp or 0) >= 0 else "neg"
@@ -206,9 +224,11 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
                  '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
                  + _machine_rows(bottom) + '</table></div></div>')
 
-    h.append('<div class="sec"><h2>All machines</h2><div class=card><table>'
+    h.append(f'<details class=sub><summary>All machines ({len(machines)})</summary><div class=body><table>'
              '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
-             + _machine_rows(machines) + '</table></div></div>')
+             + _machine_rows(machines) + '</table></div></details>')
+
+    h.append('</div></details>')  # close gaming group
 
     h.append('<p class=foot>Clearpour - gaming data from Utopia Global Eye daily reports. '
              'Figures reconcile to the venue Management Summary.'
