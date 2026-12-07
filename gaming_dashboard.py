@@ -69,6 +69,9 @@ details.sub>summary::-webkit-details-marker{display:none}
 details.sub>summary::after{content:"\\203A";font-size:18px;color:var(--muted);transition:transform .15s ease;transform:rotate(90deg)}
 details.sub[open]>summary::after{transform:rotate(-90deg)}
 .sub .body{padding:0 14px 12px}
+.lkh{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 2px;font-weight:600;font-size:14px}
+.lkh:first-child{margin-top:4px}
+.lkh .n{color:var(--muted);font-weight:500;font-size:12px}
 </style></head><body><div class=wrap>"""
 
 
@@ -107,6 +110,41 @@ def _trend_svg(days, valkey=None):
             f'style="max-height:170px">{axis}{"".join(bars)}'
             f'<text x="0" y="{H+16}" font-size="12" fill="#6b6459">{first}</text>'
             f'<text x="{W}" y="{H+16}" font-size="12" fill="#6b6459" text-anchor="end">{last}</text></svg>')
+
+
+_LINK_CODES = ("DL", "DC", "ML", "PC")
+_LINK_NAMES = {"THUNDER EMPIRE": "Thunder Empire", "MIGHTY GENIE": "Mighty Genie",
+               "SUPER GRAND": "Super Grand", "FIRE MOUNTAIN": "Fire Mountain",
+               "FHASJACKPOTS": "FHASJackpots"}
+
+
+def _link_of(name):
+    """The jackpot link a machine belongs to, from its name (DL/DC/ML/PC tag, or
+    a known link prefix)."""
+    up = (name or "").upper().strip()
+    toks = up.split()
+    if toks:
+        if toks[0] in _LINK_CODES:
+            return toks[0]
+        if toks[-1] in _LINK_CODES:
+            return toks[-1]
+    for key, disp in _LINK_NAMES.items():
+        if up.startswith(key):
+            return disp
+    return "Other"
+
+
+def _by_link(machines):
+    """[(link, [machines sorted by net], net_subtotal)] sorted by subtotal desc."""
+    groups = {}
+    for m in machines:
+        groups.setdefault(_link_of(m.get("name")), []).append(m)
+    out = []
+    for lk, ms in groups.items():
+        net = round(sum((x.get("net") or 0) for x in ms), 2)
+        out.append((lk, sorted(ms, key=lambda x: (x.get("net") or 0), reverse=True), net))
+    out.sort(key=lambda g: g[2], reverse=True)
+    return out
 
 
 def _machine_rows(machines, cls=""):
@@ -223,9 +261,13 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
         h.append('<details class=sub open><summary>Underperformers</summary><div class=body><table>'
                  + _hdr + _machine_rows(bottom) + '</table></div></details>')
 
-    h.append(f'<details class=sub><summary>All machines ({len(machines)})</summary><div class=body><table>'
-             '<tr><th>House</th><th>Machine</th><th class=num>Money in</th><th class=num>Net</th></tr>'
-             + _machine_rows(machines) + '</table></div></details>')
+    h.append(f'<details class=sub><summary>Machines by link ({len(machines)})</summary><div class=body>')
+    for lk, ms, net in _by_link(machines):
+        c = "pos" if net >= 0 else "neg"
+        h.append(f'<div class=lkh><span>{lk} <span class=n>&middot; {len(ms)}</span></span>'
+                 f'<span class="{c}">{_aud(net, 2)}</span></div>')
+        h.append('<table>' + _hdr + _machine_rows(ms) + '</table>')
+    h.append('</div></details>')
 
     h.append('</div></details>')  # close gaming group
 
