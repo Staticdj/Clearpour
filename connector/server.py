@@ -19,7 +19,20 @@ CONFIG_PATH = os.environ.get("IDEALPOS_WEB_CONFIG", os.path.join(os.path.dirname
 
 
 def load_config():
-    with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
+    path = CONFIG_PATH
+    if not os.path.exists(path):
+        example = os.path.join(os.path.dirname(__file__), "config.example.json")
+        if os.path.exists(example):
+            print("=" * 60)
+            print(" No config.json yet - run setup first to create it:")
+            print("   double-click setup.bat  (or ClearpourSetup.exe)")
+            print(" Starting with EXAMPLE settings for now - the database")
+            print(" features won't work until you've run setup.")
+            print("=" * 60)
+            path = example
+        else:
+            raise SystemExit("No config.json found. Run setup.bat (or ClearpourSetup.exe) first.")
+    with open(path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
 
 
