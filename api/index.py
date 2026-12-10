@@ -206,6 +206,14 @@ def _check_ingest_token(request: Request):
         raise HTTPException(status_code=401, detail="Bad or missing ingest token.")
 
 
+@app.get("/api/sms/selftest")
+def api_sms_selftest(request: Request):
+    """Token-guarded: report whether the Twilio env vars authenticate, without
+    sending an SMS. Returns booleans/safe facts only - never the token."""
+    _check_ingest_token(request)
+    return auth_sms.validate(CFG)
+
+
 @app.post("/api/gaming/ingest")
 async def gaming_ingest(request: Request):
     """Machine-to-machine: the daily feeder POSTs one venue-day of parsed gaming

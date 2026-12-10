@@ -70,6 +70,44 @@ def sms_configured(cfg):
     return bool(t.get("sid") and t.get("token") and (t.get("from") or t.get("msgService")))
 
 
+def validate(cfg):
+    """Check the Twilio credentials without sending anything. Returns a dict of
+    booleans/safe facts only - never the token. Calls GET Accounts/{sid}.json."""
+    t = cfg.get("twilio", {})
+    out = {
+        "configured": sms_configured(cfg),
+        "has_sid": bool(t.get("sid")),
+        "sid_looks_valid": bool(t.get("sid", "").startswith("AC") and len(t.get("sid", "")) == 34),
+        "has_token": bool(t.get("token")),
+        "sender": t.get("from") or (("MessagingService " + t["msgService"]) if t.get("msgService") else ""),
+        "sender_is_e164": bool((t.get("from") or "").startswith("+")),
+        "auth_ok": None,
+        "account_status": None,
+        "detail": "",
+    }
+    if not (t.get("sid") and t.get("token")):
+        out["detail"] = "SID or Auth Token missing."
+        return out
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{t['sid']}.json"
+    req = urllib.request.Request(url)
+    auth = base64.b64encode(f"{t['sid']}:{t['token']}".encode()).decode()
+    req.add_header("Authorization", "Basic " + auth)
+    try:
+        import json as _json
+        with urllib.request.urlopen(req, timeout=15) as r:
+            body = _json.loads(r.read().decode() or "{}")
+        out["auth_ok"] = True
+        out["account_status"] = body.get("status")
+        out["detail"] = "Credentials authenticate with Twilio."
+    except urllib.error.HTTPError as e:
+        out["auth_ok"] = False
+        out["detail"] = (f"Twilio rejected the credentials (HTTP {e.code}). "
+                         "Usually a wrong Account SID or Auth Token.")
+    except Exception as e:
+        out["detail"] = f"Could not reach Twilio: {e}"
+    return out
+
+
 def send_code(cfg, to, code):
     """Send the login code by SMS. Returns (ok, message)."""
     t = cfg.get("twilio", {})
