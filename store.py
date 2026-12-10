@@ -108,6 +108,29 @@ CREATE TABLE IF NOT EXISTS pos_day (
 """
 
 
+# Dashboard users (phone-login). One row per person; `role` is 'admin' or 'user'.
+DDL_DASH_USER = """
+CREATE TABLE IF NOT EXISTS dash_user (
+  mobile   TEXT PRIMARY KEY,
+  name     TEXT,
+  role     TEXT DEFAULT 'user',
+  created  BIGINT
+)
+"""
+
+# One active login code per mobile (replaced on each request). Code is stored
+# only as an HMAC hash; `expires` is a unix time, `attempts` caps guesses.
+DDL_LOGIN_CODE = """
+CREATE TABLE IF NOT EXISTS login_code (
+  mobile    TEXT PRIMARY KEY,
+  code_hash TEXT,
+  expires   BIGINT,
+  attempts  INTEGER DEFAULT 0,
+  created   BIGINT
+)
+"""
+
+
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
 
@@ -145,11 +168,70 @@ def init(path):
     _run(path, DDL_GAMING_DAY)
     _run(path, DDL_GAMING_MACHINE)
     _run(path, DDL_POS_DAY)
+    _run(path, DDL_DASH_USER)
+    _run(path, DDL_LOGIN_CODE)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
     except Exception:
         pass
+
+
+# ----------------------------------------------------- dashboard users ----
+def user_seed_admin(path, mobile, name="Owner"):
+    """Create the first admin if they don't exist. Never downgrades an existing row."""
+    if not mobile or user_get(path, mobile):
+        return
+    _run(path, "INSERT INTO dash_user(mobile,name,role,created) VALUES(?,?,?,?)",
+         (mobile, name, "admin", int(time.time())))
+
+
+def user_add(path, mobile, name, role="user"):
+    if user_get(path, mobile):
+        _run(path, "UPDATE dash_user SET name=?, role=? WHERE mobile=?",
+             (name, role, mobile))
+    else:
+        _run(path, "INSERT INTO dash_user(mobile,name,role,created) VALUES(?,?,?,?)",
+             (mobile, name, role, int(time.time())))
+    return user_get(path, mobile)
+
+
+def user_get(path, mobile):
+    if not mobile:
+        return None
+    return _run(path, "SELECT * FROM dash_user WHERE mobile=?", (mobile,), fetch="one")
+
+
+def user_delete(path, mobile):
+    _run(path, "DELETE FROM dash_user WHERE mobile=?", (mobile,))
+
+
+def users_list(path):
+    return _run(path, "SELECT * FROM dash_user ORDER BY "
+                      "CASE WHEN role='admin' THEN 0 ELSE 1 END, name", fetch="all") or []
+
+
+# -------------------------------------------------------- login codes ----
+def code_set(path, mobile, code_hash, expires):
+    now = int(time.time())
+    if _run(path, "SELECT mobile FROM login_code WHERE mobile=?", (mobile,), fetch="one"):
+        _run(path, "UPDATE login_code SET code_hash=?, expires=?, attempts=0, created=? "
+                   "WHERE mobile=?", (code_hash, expires, now, mobile))
+    else:
+        _run(path, "INSERT INTO login_code(mobile,code_hash,expires,attempts,created) "
+                   "VALUES(?,?,?,0,?)", (mobile, code_hash, expires, now))
+
+
+def code_get(path, mobile):
+    return _run(path, "SELECT * FROM login_code WHERE mobile=?", (mobile,), fetch="one")
+
+
+def code_bump(path, mobile):
+    _run(path, "UPDATE login_code SET attempts=attempts+1 WHERE mobile=?", (mobile,))
+
+
+def code_clear(path, mobile):
+    _run(path, "DELETE FROM login_code WHERE mobile=?", (mobile,))
 
 
 def create_account(path, email, business, venues=1, comped=False):

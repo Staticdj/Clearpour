@@ -17,33 +17,66 @@ h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:24px;margin:0}
 label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
 input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
 input:focus{outline:none;border-color:var(--copper)}
+input#code{letter-spacing:6px;text-align:center;font-size:20px;font-weight:600}
 button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:10px;background:var(--copper);
 color:#fff;font:inherit;font-weight:600;cursor:pointer}
 button:hover{background:var(--copper-d)}
+button:disabled{opacity:.6;cursor:default}
 .err{color:#b23b2e;font-size:13px;margin-top:12px;min-height:18px}
+.ok{color:var(--teal);font-size:13px;margin-top:12px;min-height:18px}
 .foot{color:var(--muted);font-size:12px;margin-top:18px;text-align:center}
+.link{background:none;color:var(--muted);text-decoration:underline;margin-top:10px;padding:0;font-weight:500}
+.hide{display:none}
 </style></head><body>
-<form class=box onsubmit="return go(event)">
+<div class=box>
   <div class=brand><span class=dot></span><h1>Clearpour</h1></div>
-  <p class=sub>Sign in to your gaming dashboard</p>
-  <label for=key>Access key</label>
-  <input id=key type=password autocomplete=current-password placeholder="Your venue access key" autofocus>
-  <button type=submit>Sign in</button>
-  <div class=err id=err></div>
-  <p class=foot>Gaming insights for your venue, updated daily.</p>
-</form>
+
+  <!-- Step 1: mobile number -->
+  <form id=step1 onsubmit="return reqCode(event)">
+    <p class=sub>Sign in with your mobile number</p>
+    <label for=mobile>Mobile number</label>
+    <input id=mobile type=tel inputmode=tel autocomplete=tel placeholder="04xx xxx xxx" autofocus>
+    <button type=submit id=b1>Send me a code</button>
+    <div class=err id=err1></div>
+    <p class=foot>We'll text you a 6-digit code. Only registered numbers can sign in.</p>
+  </form>
+
+  <!-- Step 2: code -->
+  <form id=step2 class=hide onsubmit="return verify(event)">
+    <p class=sub>Enter the code we texted to <b id=who></b></p>
+    <label for=code>6-digit code</label>
+    <input id=code type=tel inputmode=numeric autocomplete=one-time-code maxlength=6 placeholder="------">
+    <button type=submit id=b2>Sign in</button>
+    <div class=err id=err2></div>
+    <button type=button class=link onclick="back()">Use a different number</button>
+  </form>
+</div>
 <script>
-async function go(e){
-  e.preventDefault();
-  const key=document.getElementById('key').value.trim();
-  const err=document.getElementById('err');
-  err.textContent='';
-  try{
-    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({key})});
-    if(r.ok){ location.href='/dashboard'; }
-    else { err.textContent='That key wasn’t recognised. Check and try again.'; }
-  }catch(_){ err.textContent='Something went wrong. Please try again.'; }
+let mobile='';
+const $=id=>document.getElementById(id);
+async function post(url,data){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  let j={}; try{j=await r.json()}catch(_){}
+  return {ok:r.ok, status:r.status, detail:(j&&j.detail)||'', admin:j&&j.admin};
+}
+async function reqCode(e){
+  e.preventDefault(); $('err1').textContent='';
+  const b=$('b1'); b.disabled=true; b.textContent='Sending...';
+  const r=await post('/api/login/request',{mobile:$('mobile').value});
+  b.disabled=false; b.textContent='Send me a code';
+  if(r.ok){ mobile=r.detail||$('mobile').value; $('who').textContent=$('mobile').value;
+    $('step1').classList.add('hide'); $('step2').classList.remove('hide'); $('code').focus(); }
+  else { $('err1').textContent=r.detail||'Could not send a code. Try again.'; }
   return false;
 }
+async function verify(e){
+  e.preventDefault(); $('err2').textContent='';
+  const b=$('b2'); b.disabled=true;
+  const r=await post('/api/login/verify',{mobile:$('mobile').value, code:$('code').value});
+  b.disabled=false;
+  if(r.ok){ location.href='/dashboard'; }
+  else { $('err2').textContent=r.detail||'Incorrect or expired code.'; }
+  return false;
+}
+function back(){ $('step2').classList.add('hide'); $('step1').classList.remove('hide'); $('code').value=''; $('mobile').focus(); }
 </script></body></html>

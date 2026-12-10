@@ -34,6 +34,7 @@ import gaming_ingest as gi
 import gaming_dashboard
 import resend_inbound
 import venues as venuelib
+import auth_sms
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -59,6 +60,14 @@ CFG = {
     "ingestToken": _env("GAMING_INGEST_TOKEN"),
     "resendWebhookSecret": _env("RESEND_WEBHOOK_SECRET"),
     "resendApiKey": _env("RESEND_API_KEY"),
+    "sessionSecret": _env("SESSION_SECRET") or "clearpour-dev",
+    "ownerMobile": _env("OWNER_MOBILE", "+61427963699"),
+    "twilio": {
+        "sid": _env("TWILIO_ACCOUNT_SID"),
+        "token": _env("TWILIO_AUTH_TOKEN"),
+        "from": _env("TWILIO_FROM"),
+        "msgService": _env("TWILIO_MESSAGING_SERVICE_SID"),
+    },
 }
 def _db_url():
     # Prefer the pooled standard Postgres string (best for serverless). Skip any
@@ -75,6 +84,7 @@ STORE = _db_url()
 
 try:
     store.init(STORE)
+    store.user_seed_admin(STORE, CFG["ownerMobile"], "Owner")
 except Exception:
     pass          # table may already exist / cold start; routes re-check
 billing.configure(CFG)
@@ -368,41 +378,82 @@ def gaming_summary(request: Request):
     }
 
 
+def _current_user(request: Request):
+    m = request.session.get("user_mobile")
+    return store.user_get(STORE, m) if m else None
+
+
 @app.get("/login")
 def login_page():
     return FileResponse(os.path.join(WEB, "login.html"))
 
 
-@app.post("/api/login")
-async def api_login(request: Request):
-    """Operator sign-in: entering the venue access key once sets a session cookie
-    so the dashboard isn't key-gated in the URL thereafter."""
+@app.post("/api/login/request")
+async def api_login_request(request: Request):
+    """Step 1: a registered user enters their mobile; we text them a code."""
     try:
         body = await request.json()
     except Exception:
         body = {}
-    key = (body.get("key") or "").strip()
-    if CFG.get("ingestToken") and key == CFG["ingestToken"]:
-        request.session["dash"] = True
-        return {"ok": True}
-    raise HTTPException(status_code=401, detail="Unrecognised access key.")
+    mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
+    if not mobile:
+        raise HTTPException(status_code=400, detail="Enter a valid mobile number.")
+    user = store.user_get(STORE, mobile)
+    if not user:
+        # Don't reveal who is registered; generic message, no code sent.
+        raise HTTPException(status_code=404,
+                            detail="That number isn't registered. Ask your admin to add you.")
+    existing = store.code_get(STORE, mobile)
+    import time as _t
+    if existing and (_t.time() - int(existing.get("created") or 0)) < auth_sms.RESEND_GAP:
+        raise HTTPException(status_code=429,
+                            detail="A code was just sent - wait a moment before trying again.")
+    code = auth_sms.gen_code()
+    store.code_set(STORE, mobile, auth_sms.hash_code(mobile, code, CFG["sessionSecret"]),
+                   int(_t.time()) + auth_sms.CODE_TTL)
+    ok, msg = auth_sms.send_code(CFG, mobile, code)
+    if not ok:
+        raise HTTPException(status_code=502, detail=f"Couldn't send the code: {msg}")
+    return {"ok": True, "mobile": mobile}
+
+
+@app.post("/api/login/verify")
+async def api_login_verify(request: Request):
+    """Step 2: user submits the code; on success we start their session."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
+    code = (body.get("code") or "").strip()
+    row = store.code_get(STORE, mobile)
+    ok, reason = auth_sms.code_valid(row, mobile, code, CFG["sessionSecret"])
+    if not ok:
+        if row and reason == "wrong code":
+            store.code_bump(STORE, mobile)
+        raise HTTPException(status_code=401, detail="Incorrect or expired code.")
+    store.code_clear(STORE, mobile)
+    user = store.user_get(STORE, mobile)
+    if not user:
+        raise HTTPException(status_code=404, detail="That number isn't registered.")
+    request.session.clear()
+    request.session["user_mobile"] = mobile
+    return {"ok": True, "admin": user["role"] == "admin"}
 
 
 @app.get("/logout")
 def logout(request: Request):
-    request.session.pop("dash", None)
+    request.session.clear()
     return RedirectResponse("/login")
 
 
 @app.get("/dashboard")
 def dashboard(request: Request):
-    """Server-rendered gaming dashboard. Access: a signed-in session (operator key
-    or account), or ?key=<ingest token> for machine/internal use."""
-    key = request.query_params.get("key", "")
-    allowed = bool(request.session.get("dash")) or bool(request.session.get("account_email")) or (
-        CFG.get("ingestToken") and key == CFG["ingestToken"])
-    if not allowed:
+    """Server-rendered dashboard. Access requires a signed-in (phone-login) user."""
+    user = _current_user(request)
+    if not user:
         return RedirectResponse("/login")
+    key = ""  # the ingest token is never used for dashboard access anymore
     # Build the canonical venue list from both gaming and POS sources.
     gv = store.gaming_venues(STORE)
     pv = store.pos_venues(STORE)
@@ -440,8 +491,66 @@ def dashboard(request: Request):
         pos_latest = pos_days[0] if pos_days else None
 
     html = gaming_dashboard.render(canon_list, sel, pos_latest, pos_days,
-                                   gaming_latest, gaming_days, machines, key=key)
+                                   gaming_latest, gaming_days, machines, key=key,
+                                   admin=(user["role"] == "admin"))
     return HTMLResponse(html)
+
+
+# ------------------------------------------------- user management (admin) ----
+@app.get("/users")
+def users_page(request: Request):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse("/login")
+    if user["role"] != "admin":
+        return RedirectResponse("/dashboard")
+    return FileResponse(os.path.join(WEB, "users.html"))
+
+
+@app.get("/api/users")
+def api_users_list(request: Request):
+    user = _current_user(request)
+    if not user or user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
+    rows = store.users_list(STORE)
+    return {"users": [{"name": r["name"], "mobile": r["mobile"], "role": r["role"]}
+                      for r in rows],
+            "me": user["mobile"]}
+
+
+@app.post("/api/users")
+async def api_users_add(request: Request):
+    user = _current_user(request)
+    if not user or user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = (body.get("name") or "").strip()
+    mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
+    role = "admin" if body.get("role") == "admin" else "user"
+    if not name or not mobile:
+        raise HTTPException(status_code=400, detail="Name and a valid mobile are required.")
+    store.user_add(STORE, mobile, name, role)
+    return {"ok": True, "mobile": mobile}
+
+
+@app.post("/api/users/delete")
+async def api_users_delete(request: Request):
+    user = _current_user(request)
+    if not user or user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
+    if mobile == user["mobile"]:
+        raise HTTPException(status_code=400, detail="You can't remove your own admin account.")
+    store.user_delete(STORE, mobile)
+    store.code_clear(STORE, mobile)
+    return {"ok": True}
 
 
 @app.get("/api/entitlement")

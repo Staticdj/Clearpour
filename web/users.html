@@ -1,0 +1,86 @@
+<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Clearpour - Users</title>
+<link rel=preconnect href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
+<style>
+:root{--ink:#1c1a17;--muted:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;
+--copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;padding:20px}
+.wrap{max-width:560px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:10px}
+.dot{width:14px;height:14px;border-radius:50%;background:linear-gradient(var(--copper),var(--teal))}
+h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:24px;margin:0}
+.sub{color:var(--muted);font-size:14px;margin:2px 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+h2{font-size:15px;margin:0 0 12px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 6px}
+input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+input:focus{outline:none;border-color:var(--copper)}
+button{padding:10px 14px;border:0;border-radius:10px;background:var(--copper);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:var(--copper-d)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.nm{font-weight:600}.mo{color:var(--muted);font-size:13px}
+.tag{font-size:11px;font-weight:600;color:var(--teal);border:1px solid var(--teal);border-radius:999px;padding:1px 8px;margin-left:6px}
+.del{background:none;color:#b23b2e;border:1px solid var(--line);padding:6px 10px;font-size:13px}
+.del:hover{background:#fbeceb}
+.err{color:#b23b2e;font-size:13px;min-height:18px;margin-top:8px}
+.nav{margin-bottom:16px}
+.nav a{color:var(--copper-d);text-decoration:none;font-weight:600;font-size:14px}
+</style></head><body>
+<div class=wrap>
+  <div class=brand><span class=dot></span><h1>Clearpour</h1></div>
+  <p class=sub>Dashboard users</p>
+  <div class=nav><a href="/dashboard">&larr; Back to dashboard</a></div>
+
+  <div class=card>
+    <h2>Add a user</h2>
+    <form onsubmit="return add(event)">
+      <label for=name>Name</label>
+      <input id=name placeholder="e.g. Jane Smith">
+      <label for=mobile>Mobile number</label>
+      <input id=mobile type=tel inputmode=tel placeholder="04xx xxx xxx">
+      <div style="margin-top:14px"><button type=submit>Add user</button></div>
+      <div class=err id=err></div>
+    </form>
+  </div>
+
+  <div class=card>
+    <h2>Current users</h2>
+    <div id=list>Loading...</div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let me='';
+async function load(){
+  const r=await fetch('/api/users'); if(!r.ok){ $('list').textContent='Could not load users.'; return; }
+  const j=await r.json(); me=j.me;
+  if(!j.users.length){ $('list').textContent='No users yet.'; return; }
+  $('list').innerHTML=j.users.map(u=>{
+    const admin=u.role==='admin'?'<span class=tag>Admin</span>':'';
+    const del=u.mobile===me?'<span class=mo>you</span>'
+      :`<button class=del onclick="rm('${u.mobile}')">Remove</button>`;
+    return `<div class=row><div><div class=nm>${esc(u.name)}${admin}</div>`+
+           `<div class=mo>${esc(u.mobile)}</div></div>${del}</div>`;
+  }).join('');
+}
+function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+async function add(e){
+  e.preventDefault(); $('err').textContent='';
+  const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:$('name').value,mobile:$('mobile').value})});
+  if(r.ok){ $('name').value='';$('mobile').value=''; load(); }
+  else { let j={};try{j=await r.json()}catch(_){}; $('err').textContent=j.detail||'Could not add user.'; }
+  return false;
+}
+async function rm(mobile){
+  if(!confirm('Remove this user? They will lose access immediately.'))return;
+  const r=await fetch('/api/users/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({mobile})});
+  if(r.ok) load(); else alert('Could not remove that user.');
+}
+load();
+</script></body></html>
