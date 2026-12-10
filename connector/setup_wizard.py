@@ -131,12 +131,42 @@ def run():
 
     cfg = load_base()
     db = cfg.setdefault("db", {})
-    print("  Your Idealpos database (ask your POS tech if unsure):")
-    db["server"] = ask("SQL server name\\instance", db.get("server", ""))
-    db["database"] = ask("Database name", db.get("database", "IPSTransaction"))
-    db["user"] = ask("SQL username", db.get("user", ""))
-    db["password"] = ask("SQL password", db.get("password", ""))
     db["driver"] = driver
+
+    # Try to find the Idealpos database automatically (like the old discover.bat).
+    print("  Searching this PC for your Idealpos database...")
+    try:
+        import dbfind
+        hit = dbfind.autodetect(driver=driver)
+    except Exception as e:
+        hit = None
+        print(f"  (auto-search unavailable: {e})")
+    if hit:
+        auth = "Windows login" if hit["windowsAuth"] else "a SQL login"
+        print(f"  Found it: server '{hit['server']}', database "
+              f"'{hit['database']}' (via {auth}).")
+        if ask("  Use this database? (Y/n)", "Y").lower().startswith("y"):
+            db["server"] = hit["server"]
+            db["database"] = hit["database"]
+            if hit["windowsAuth"]:
+                db["windowsAuth"] = True
+                db.pop("user", None)
+                db.pop("password", None)
+            else:
+                db["user"] = ask("SQL username", db.get("user", ""))
+                db["password"] = ask("SQL password", db.get("password", ""))
+        else:
+            hit = None
+    else:
+        print("  Couldn't find it automatically - please enter it by hand.")
+
+    if not hit:
+        print("\n  Your Idealpos database (ask your POS tech if unsure):")
+        db["server"] = ask("SQL server name\\instance", db.get("server", ""))
+        db["database"] = ask("Database name", db.get("database", "IPSTransaction"))
+        db["user"] = ask("SQL username", db.get("user", ""))
+        db["password"] = ask("SQL password", db.get("password", ""))
+        db.pop("windowsAuth", None)
 
     cloud = cfg.setdefault("cloud", {})
     cloud.setdefault("pushUrl", "https://clearpour.vercel.app")

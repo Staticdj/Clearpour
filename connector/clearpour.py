@@ -4,20 +4,36 @@ Single entry point for the Clearpour connector .exe.
   ClearpourSetup.exe            -> runs the setup wizard (first-time install)
   ClearpourSetup.exe --push     -> does the daily POS push (what the scheduled
                                    task runs every morning)
+  ClearpourSetup.exe --find     -> searches this PC for the Idealpos database
   ClearpourSetup.exe --discover -> connect + list sites (diagnostics)
 
-As plain Python this is `python clearpour.py [--push|--discover]`.
+As plain Python this is `python clearpour.py [--push|--find|--discover]`.
 """
+import os
 import sys
 
-# import both so PyInstaller bundles them
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# import so PyInstaller bundles them
 import setup_wizard
 import pos_push
+import dbfind
+
+
+def find():
+    print("\n  Searching this PC for your Idealpos database...\n")
+    text, hit = dbfind.describe()
+    print("  " + text.replace("\n", "\n  "))
+    print()
+    input("  Press Enter to close.")
+    return 0 if hit else 1
 
 
 def main(argv):
     if "--push" in argv:
         return pos_push.main([a for a in argv if a != "--push"])
+    if "--find" in argv:
+        return find()
     if "--discover" in argv:
         return pos_push.main(["--discover"])
     return setup_wizard.run()

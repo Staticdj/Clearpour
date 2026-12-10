@@ -23,13 +23,18 @@ STEP 2  —  Install the database driver (one time)
 STEP 3  —  Run the setup
 --------------------------------------------------
   Double-click  setup.bat  (in this folder).
-  It will ask you for:
+  It first SEARCHES this PC for your Idealpos database automatically. If it
+  finds it, just press Enter to accept it. If not, it asks you for:
      - your SQL server name   (e.g.  SERVER\IDEALSQL)
      - your database name     (usually  IPSTransaction)
      - a SQL username + password
+  Either way it then asks for:
      - your Clearpour account key  (starts with  cpk_ )
   Then it tests the connection, lists your venues, schedules itself to run
   every morning, and sends the first update.
+
+  (To just search for the database without doing a full setup, double-click
+   discover.bat — it lists the SQL instances and Idealpos database it finds.)
 
   That's it — you're done. Open your Clearpour dashboard and each venue now
   shows its Point of Sale panel.
