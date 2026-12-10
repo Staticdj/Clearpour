@@ -146,10 +146,12 @@ def send_code(cfg, to, code):
         return False, "SMS is not configured yet (Twilio keys missing)."
     body = f"Your Clearpour login code is {code}. It expires in 10 minutes."
     data = {"To": to, "Body": body}
-    if t.get("msgService"):
-        data["MessagingServiceSid"] = t["msgService"]
-    else:
+    # Prefer an explicit From number (most reliable). Only fall back to a
+    # Messaging Service if no From is set (its sender pool must be non-empty).
+    if t.get("from"):
         data["From"] = t["from"]
+    else:
+        data["MessagingServiceSid"] = t["msgService"]
     url = f"https://api.twilio.com/2010-04-01/Accounts/{t['sid']}/Messages.json"
     req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode())
     auth = base64.b64encode(f"{t['sid']}:{t['token']}".encode()).decode()
