@@ -66,8 +66,10 @@ def code_valid(row, mobile, code, pepper):
 
 
 def sms_configured(cfg):
+    # We send only with an explicit From number (reliable). A Messaging Service
+    # is intentionally not used - an empty sender pool silently fails (error 21704).
     t = cfg.get("twilio", {})
-    return bool(t.get("sid") and t.get("token") and (t.get("from") or t.get("msgService")))
+    return bool(t.get("sid") and t.get("token") and t.get("from"))
 
 
 def validate(cfg):
@@ -145,13 +147,9 @@ def send_code(cfg, to, code):
     if not sms_configured(cfg):
         return False, "SMS is not configured yet (Twilio keys missing)."
     body = f"Your Clearpour login code is {code}. It expires in 10 minutes."
-    data = {"To": to, "Body": body}
-    # Prefer an explicit From number (most reliable). Only fall back to a
-    # Messaging Service if no From is set (its sender pool must be non-empty).
-    if t.get("from"):
-        data["From"] = t["from"]
-    else:
-        data["MessagingServiceSid"] = t["msgService"]
+    # Always send from the explicit number. We never use MessagingServiceSid:
+    # an empty sender pool fails silently with error 21704.
+    data = {"To": to, "Body": body, "From": t["from"]}
     url = f"https://api.twilio.com/2010-04-01/Accounts/{t['sid']}/Messages.json"
     req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode())
     auth = base64.b64encode(f"{t['sid']}:{t['token']}".encode()).decode()
