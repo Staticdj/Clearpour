@@ -40,8 +40,11 @@ class Db:
         """Run one read-only query. Returns (rows_as_dicts, column_names)."""
         conn = pyodbc.connect(self.cstr, timeout=int(self.cfg.get("connectTimeout", 10)), autocommit=False)
         try:
+            try:
+                conn.timeout = self.timeout   # query timeout lives on the connection
+            except Exception:
+                pass
             cur = conn.cursor()
-            cur.timeout = self.timeout
             cur.execute("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED")
             cur.execute(sql, params or [])
             cols = [c[0] for c in cur.description] if cur.description else []
