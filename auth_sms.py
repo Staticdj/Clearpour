@@ -108,6 +108,37 @@ def validate(cfg):
     return out
 
 
+def recent_messages(cfg, to=None, limit=5):
+    """Fetch recent message statuses from Twilio for diagnostics. Safe fields only."""
+    t = cfg.get("twilio", {})
+    if not (t.get("sid") and t.get("token")):
+        return {"ok": False, "detail": "No Twilio credentials."}
+    import json as _json
+    q = {"PageSize": str(limit)}
+    if to:
+        q["To"] = to
+    url = (f"https://api.twilio.com/2010-04-01/Accounts/{t['sid']}/Messages.json?"
+           + urllib.parse.urlencode(q))
+    req = urllib.request.Request(url)
+    auth = base64.b64encode(f"{t['sid']}:{t['token']}".encode()).decode()
+    req.add_header("Authorization", "Basic " + auth)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            body = _json.loads(r.read().decode() or "{}")
+        msgs = []
+        for m in body.get("messages", [])[:limit]:
+            msgs.append({
+                "to": m.get("to"), "from": m.get("from"), "status": m.get("status"),
+                "error_code": m.get("error_code"), "error_message": m.get("error_message"),
+                "date_sent": m.get("date_sent") or m.get("date_created"),
+            })
+        return {"ok": True, "messages": msgs}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "detail": f"Twilio HTTP {e.code}"}
+    except Exception as e:
+        return {"ok": False, "detail": str(e)}
+
+
 def send_code(cfg, to, code):
     """Send the login code by SMS. Returns (ok, message)."""
     t = cfg.get("twilio", {})

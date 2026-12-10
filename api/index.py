@@ -232,6 +232,14 @@ def api_sms_sendtest(request: Request):
     return {"ok": ok, "mobile": mobile, "detail": msg}
 
 
+@app.get("/api/sms/laststatus")
+def api_sms_laststatus(request: Request):
+    """Token-guarded: report Twilio delivery status of recent messages (diagnostics)."""
+    _check_ingest_token(request)
+    mobile = auth_sms.normalize_mobile(request.query_params.get("mobile", "")) or None
+    return auth_sms.recent_messages(CFG, to=mobile)
+
+
 @app.post("/api/gaming/ingest")
 async def gaming_ingest(request: Request):
     """Machine-to-machine: the daily feeder POSTs one venue-day of parsed gaming
