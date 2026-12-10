@@ -106,7 +106,10 @@ def describe():
         auth = "Windows login" if hit["windowsAuth"] else "SQL login"
         lines.append(f"Found Idealpos: server '{hit['server']}', database "
                      f"'{hit['database']}' (via {auth}).")
+    elif inst:
+        lines.append("A SQL login (username/password) is needed to read it - "
+                     "run setup.bat and it will ask for that, then connect.")
     else:
-        lines.append("Could not auto-connect to an Idealpos database with a "
-                     "Windows login - you'll be asked for a SQL username/password.")
+        lines.append("No Idealpos database reachable from this PC - the database "
+                     "may be on another server.")
     return "\n".join(lines), hit

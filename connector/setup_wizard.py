@@ -135,31 +135,53 @@ def run():
 
     # Try to find the Idealpos database automatically (like the old discover.bat).
     print("  Searching this PC for your Idealpos database...")
+    instances, hit = [], None
     try:
         import dbfind
-        hit = dbfind.autodetect(driver=driver)
+        instances = dbfind.list_local_instances()
+        hit = dbfind.autodetect(driver=driver)          # Windows login first
     except Exception as e:
-        hit = None
         print(f"  (auto-search unavailable: {e})")
-    if hit:
-        auth = "Windows login" if hit["windowsAuth"] else "a SQL login"
-        print(f"  Found it: server '{hit['server']}', database "
-              f"'{hit['database']}' (via {auth}).")
+
+    # Found via Windows login - nothing to enter.
+    if hit and hit.get("windowsAuth"):
+        print(f"  Found it: server '{hit['server']}', database '{hit['database']}' "
+              f"(Windows login - no password needed).")
         if ask("  Use this database? (Y/n)", "Y").lower().startswith("y"):
             db["server"] = hit["server"]
             db["database"] = hit["database"]
-            if hit["windowsAuth"]:
-                db["windowsAuth"] = True
-                db.pop("user", None)
-                db.pop("password", None)
-            else:
-                db["user"] = ask("SQL username", db.get("user", ""))
-                db["password"] = ask("SQL password", db.get("password", ""))
+            db["windowsAuth"] = True
+            db.pop("user", None)
+            db.pop("password", None)
         else:
             hit = None
-    else:
-        print("  Couldn't find it automatically - please enter it by hand.")
 
+    # Found a SQL Server but it needs a login - prefill the server, ask the login,
+    # then auto-pick the database with those credentials.
+    elif instances:
+        print(f"  Found SQL Server: {', '.join(instances)}")
+        print("  It needs a SQL username/password (ask your POS tech if unsure).")
+        user = ask("SQL username", db.get("user", ""))
+        pwd = ask("SQL password", db.get("password", ""))
+        try:
+            hit = dbfind.autodetect(user=user, password=pwd, driver=driver)
+        except Exception:
+            hit = None
+        if hit:
+            print(f"  Connected - using server '{hit['server']}', database "
+                  f"'{hit['database']}'.")
+            db["server"] = hit["server"]
+            db["database"] = hit["database"]
+        else:
+            print("  Couldn't log in to find the database - please check the details.")
+            db["server"] = ask("SQL server name\\instance", instances[0])
+            db["database"] = ask("Database name", db.get("database", "IPSTransaction"))
+        db["user"] = user
+        db["password"] = pwd
+        db.pop("windowsAuth", None)
+        hit = True  # we have what we need (or the user entered it)
+
+    # Nothing found at all - full manual entry.
     if not hit:
         print("\n  Your Idealpos database (ask your POS tech if unsure):")
         db["server"] = ask("SQL server name\\instance", db.get("server", ""))
