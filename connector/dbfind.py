@@ -54,23 +54,55 @@ def _cfg(server, database, user, password, driver):
     return c
 
 
+# Database names Idealpos commonly uses, tried directly first. A POS login is
+# often scoped to just this database and cannot read master, so we must NOT
+# depend on enumerating sys.databases.
+KNOWN_DB_NAMES = ("IPSTransaction", "Idealpos", "IdealPOS", "IPS")
+
+
+def _accept(server, dbname, user, driver, chk):
+    return {"server": server, "database": dbname, "windowsAuth": not user,
+            "version": chk.get("Version") if chk else None}
+
+
 def probe_server(server, user=None, password=None, driver=None):
-    """Find an Idealpos database on `server`. Returns a dict or None."""
+    """Find an Idealpos database on `server`. Returns a dict or None.
+
+    Tries the well-known Idealpos database names directly first (the usual case,
+    and the only one that works for a login scoped to that database). Only if
+    none connect does it fall back to listing databases from master.
+    """
     try:
         from db import Db
-        master = Db(_cfg(server, "master", user, password, driver))
-        rows, _ = master.query(
+    except Exception:
+        return None
+
+    # 1) direct connect to a well-known Idealpos database name
+    for dbname in KNOWN_DB_NAMES:
+        try:
+            chk = Db(_cfg(server, dbname, user, password, driver)).check()
+        except Exception:
+            continue
+        # connecting to a DB literally named IPSTransaction is proof enough;
+        # for other names require at least one Idealpos table.
+        if dbname.lower() == "ipstransaction" or (chk.get("IdealposTables") or 0) >= 1:
+            return _accept(server, dbname, user, driver, chk)
+
+    # 2) fall back to enumerating databases via master (needs master access)
+    try:
+        rows, _ = Db(_cfg(server, "master", user, password, driver)).query(
             "SELECT name FROM sys.databases WHERE database_id > 4 "
             "ORDER BY CASE WHEN name = 'IPSTransaction' THEN 0 ELSE 1 END, name")
     except Exception:
-        return None
+        rows = []
     for r in rows:
         dbname = r["name"]
+        if dbname in KNOWN_DB_NAMES:
+            continue  # already tried
         try:
             chk = Db(_cfg(server, dbname, user, password, driver)).check()
             if (chk.get("IdealposTables") or 0) >= 2:
-                return {"server": server, "database": dbname,
-                        "windowsAuth": not user, "version": chk.get("Version")}
+                return _accept(server, dbname, user, driver, chk)
         except Exception:
             continue
     return None
