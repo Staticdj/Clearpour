@@ -206,40 +206,6 @@ def _check_ingest_token(request: Request):
         raise HTTPException(status_code=401, detail="Bad or missing ingest token.")
 
 
-@app.get("/api/sms/selftest")
-def api_sms_selftest(request: Request):
-    """Token-guarded: report whether the Twilio env vars authenticate, without
-    sending an SMS. Returns booleans/safe facts only - never the token."""
-    _check_ingest_token(request)
-    return auth_sms.validate(CFG)
-
-
-@app.get("/api/sms/sendtest")
-def api_sms_sendtest(request: Request):
-    """Token-guarded: send a real login code to a registered mobile, for setup
-    testing. Returns the Twilio result (never the code)."""
-    _check_ingest_token(request)
-    import time as _t
-    mobile = auth_sms.normalize_mobile(request.query_params.get("mobile", ""))
-    if not mobile:
-        return {"ok": False, "detail": "Bad mobile number."}
-    if not store.user_get(STORE, mobile):
-        return {"ok": False, "detail": "That number isn't a registered user."}
-    code = auth_sms.gen_code()
-    store.code_set(STORE, mobile, auth_sms.hash_code(mobile, code, CFG["sessionSecret"]),
-                   int(_t.time()) + auth_sms.CODE_TTL)
-    ok, msg = auth_sms.send_code(CFG, mobile, code)
-    return {"ok": ok, "mobile": mobile, "detail": msg}
-
-
-@app.get("/api/sms/laststatus")
-def api_sms_laststatus(request: Request):
-    """Token-guarded: report Twilio delivery status of recent messages (diagnostics)."""
-    _check_ingest_token(request)
-    mobile = auth_sms.normalize_mobile(request.query_params.get("mobile", "")) or None
-    return auth_sms.recent_messages(CFG, to=mobile)
-
-
 @app.post("/api/gaming/ingest")
 async def gaming_ingest(request: Request):
     """Machine-to-machine: the daily feeder POSTs one venue-day of parsed gaming
