@@ -94,25 +94,33 @@ def _serve_target():
     return f'"{paths.app_path("serve.bat")}"'
 
 
+CREATE_NO_WINDOW = 0x08000000
+
+
+def _pythonw():
+    """pythonw.exe (no console) beside python.exe, so the relay runs windowless."""
+    cand = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return cand if os.path.exists(cand) else sys.executable
+
+
 def _start_relay_now():
-    """Launch the relay in its own window, detached, so it keeps running after
-    setup closes. No admin needed."""
+    """Start the relay as a hidden background process (no window) so setup can
+    close and the relay keeps running. No admin needed."""
     try:
         if getattr(sys, "frozen", False):
-            subprocess.Popen(["cmd", "/c", "start", "Clearpour relay", "/min",
-                              sys.executable, "--serve"], cwd=paths.app_dir(), shell=False)
+            subprocess.Popen([sys.executable, "--serve"], cwd=paths.app_dir(),
+                             creationflags=CREATE_NO_WINDOW, close_fds=True)
         else:
-            subprocess.Popen(["cmd", "/c", "start", "Clearpour relay", "/min",
-                              sys.executable, paths.app_path("relay.py")],
-                             cwd=paths.app_dir(), shell=False)
+            subprocess.Popen([_pythonw(), paths.app_path("relay.py")], cwd=paths.app_dir(),
+                             creationflags=CREATE_NO_WINDOW, close_fds=True)
         return True
     except Exception:
         return False
 
 
 def _install_autostart():
-    """Add a launcher to the user's Startup folder so the relay starts at logon.
-    This needs no administrator rights (unlike Task Scheduler)."""
+    """Add a zero-window launcher to the user's Startup folder so the relay
+    starts hidden at logon. No administrator rights required."""
     appdata = os.environ.get("APPDATA")
     if not appdata:
         return False
@@ -120,14 +128,26 @@ def _install_autostart():
                            "Programs", "Startup")
     if not os.path.isdir(startup):
         return False
+    # remove any older visible-window launcher
+    old = os.path.join(startup, "Clearpour relay.bat")
+    if os.path.exists(old):
+        try:
+            os.remove(old)
+        except Exception:
+            pass
+    appdir = paths.app_dir()
+    if getattr(sys, "frozen", False):
+        run = 'q & "' + sys.executable + '" & q & " --serve"'
+    else:
+        run = 'q & "' + _pythonw() + '" & q & " " & q & "' + paths.app_path("relay.py") + '" & q'
+    # A .vbs in the Startup folder runs with no console window at all.
+    vbs = ('Set sh = CreateObject("WScript.Shell")\r\n'
+           'q = Chr(34)\r\n'
+           'sh.CurrentDirectory = "' + appdir + '"\r\n'
+           'sh.Run ' + run + ', 0, False\r\n')
     try:
-        if getattr(sys, "frozen", False):
-            body = f'@echo off\r\nstart "Clearpour relay" /min "{sys.executable}" --serve\r\n'
-        else:
-            body = (f'@echo off\r\ncd /d "{paths.app_dir()}"\r\n'
-                    f'start "Clearpour relay" /min "{sys.executable}" relay.py\r\n')
-        with open(os.path.join(startup, "Clearpour relay.bat"), "w") as f:
-            f.write(body)
+        with open(os.path.join(startup, "Clearpour relay.vbs"), "w") as f:
+            f.write(vbs)
         return True
     except Exception:
         return False
@@ -141,10 +161,11 @@ def schedule_relay():
     started = _start_relay_now()
     auto = _install_autostart()
     if started and auto:
-        return True, "Live relay started, and set to start automatically at logon."
+        return True, ("Live relay started in the background (no window) and set to "
+                      "start automatically at logon. Use stop-relay.bat to stop it.")
     if started:
-        return True, ("Live relay started. (Couldn't set auto-start - launch "
-                      "serve.bat after a reboot, or re-run as administrator.)")
+        return True, ("Live relay started in the background. (Couldn't set auto-start - "
+                      "run serve.bat after a reboot.)")
     return False, "Couldn't start the relay - double-click serve.bat to run it."
 
 
