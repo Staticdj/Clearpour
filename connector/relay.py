@@ -29,8 +29,14 @@ import pos
 import logic
 from db import Db
 
-POLL_SECS = 2.0
-ERR_BACKOFF = 10.0
+# Adaptive polling: when the dashboard is in use (a poll returns a job) we poll
+# fast for a short window so managers get snappy answers; when idle we back right
+# off. Idle polling is what consumes the cloud database's operation quota, so the
+# idle interval is deliberately long.
+POLL_ACTIVE = 2.5       # while recently serving jobs
+POLL_IDLE = 25.0        # when nothing has come through for a while
+ACTIVE_WINDOW = 45.0    # stay in fast mode this long after the last job
+ERR_BACKOFF = 15.0
 DEFAULT_THR = {"VoidSale": 50, "Refund": 50, "ItemVoid": 250, "Discount": 250,
                "NoSale": 30, "OutlierX": 2.5, "MinSales": 200}
 
@@ -117,6 +123,7 @@ def serve(argv=None):
         pidfile = None
 
     print("Clearpour relay running - serving the cloud dashboard.")
+    last_job = 0.0
     try:
         while True:
             try:
@@ -127,8 +134,11 @@ def serve(argv=None):
                 continue
             jobs = data.get("jobs", []) if isinstance(data, dict) else []
             if not jobs:
-                time.sleep(POLL_SECS)
+                # Fast only if we served something in the last ACTIVE_WINDOW secs.
+                fast = (time.time() - last_job) < ACTIVE_WINDOW
+                time.sleep(POLL_ACTIVE if fast else POLL_IDLE)
                 continue
+            last_job = time.time()
             for j in jobs:
                 jid, kind = j.get("id"), j.get("kind")
                 try:

@@ -18,6 +18,7 @@ import os
 import sys
 import json
 import base64
+import random
 import secrets
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -794,7 +795,10 @@ def relay_poll(request: Request):
     _check_ingest_token(request)
     caps = {"askEnabled": request.query_params.get("askEnabled") in ("1", "true", "yes")}
     store.relay_heartbeat(STORE, json.dumps(caps))
-    store.relay_cleanup(STORE)
+    # Old jobs are tiny and harmless; sweeping them on every poll is a wasted DB
+    # operation. Clean up roughly 1 poll in 40 - plenty to keep the table small.
+    if random.random() < 0.025:
+        store.relay_cleanup(STORE)
     jobs = store.relay_claim(STORE, limit=10)
     return {"jobs": [{"id": j["id"], "kind": j["kind"],
                       "params": json.loads(j["params"] or "{}")} for j in jobs]}

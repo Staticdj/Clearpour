@@ -510,11 +510,14 @@ def relay_cleanup(path, older_than_secs=900):
 
 
 def relay_heartbeat(path, caps_json):
+    # Single UPSERT (one DB operation) instead of SELECT-then-INSERT/UPDATE. The
+    # connector hits this on every poll, so halving its op count matters for the
+    # cloud database's operation quota. ON CONFLICT works on both SQLite (>=3.24)
+    # and Postgres; `k` is the primary key of relay_state.
     now = int(time.time())
-    if _run(path, "SELECT k FROM relay_state WHERE k='connector'", fetch="one"):
-        _run(path, "UPDATE relay_state SET v=?, updated=? WHERE k='connector'", (caps_json, now))
-    else:
-        _run(path, "INSERT INTO relay_state(k,v,updated) VALUES('connector',?,?)", (caps_json, now))
+    _run(path, "INSERT INTO relay_state(k,v,updated) VALUES('connector',?,?) "
+               "ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated=excluded.updated",
+         (caps_json, now))
 
 
 def relay_last_seen(path):
