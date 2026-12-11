@@ -258,8 +258,10 @@ def _check_ingest_token(request: Request):
     tok = CFG.get("ingestToken")
     if not tok:
         raise HTTPException(status_code=503, detail="Gaming ingest not configured (set GAMING_INGEST_TOKEN).")
-    sent = request.headers.get("x-clearpour-token") or request.query_params.get("token", "")
-    if sent != tok:
+    # Header only: never accept the token in the URL, where it leaks into access
+    # logs, browser history and referrers.
+    sent = request.headers.get("x-clearpour-token", "")
+    if not sent or sent != tok:
         raise HTTPException(status_code=401, detail="Bad or missing ingest token.")
 
 
@@ -411,15 +413,18 @@ async def pos_ingest(request: Request):
 
 @app.get("/api/gaming/venues")
 def gaming_venues(request: Request):
-    _check_ingest_token(request)
+    # Reading data requires a signed-in user, never the connector token.
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
     return {"venues": store.gaming_venues(STORE)}
 
 
 @app.get("/api/gaming/summary")
 def gaming_summary(request: Request):
-    """Latest day + recent trend + ranked machines for a venue. Powers the
-    dashboard gaming panel and the Manager's Brief gaming lines."""
-    _check_ingest_token(request)
+    """Latest day + recent trend + ranked machines for a venue. Signed-in users
+    only - this returns business data, so it is never token-accessible."""
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
     venue = request.query_params.get("venue", "")
     try:
         days_n = int(request.query_params.get("days", "30"))
