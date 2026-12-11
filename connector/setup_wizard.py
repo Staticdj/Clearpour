@@ -87,6 +87,36 @@ def _push_target():
     return f'"{paths.app_path("push.bat")}"'
 
 
+def _serve_target():
+    """The command the always-on relay task runs."""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --serve'
+    return f'"{paths.app_path("serve.bat")}"'
+
+
+def schedule_relay():
+    """Register the live relay to start at logon (and start it now). (ok, message)."""
+    if os.name != "nt":
+        return False, "The live relay is a Windows background task (skipped here)."
+    cmd = ["schtasks", "/Create", "/SC", "ONLOGON", "/TN", "Clearpour live relay",
+           "/TR", _serve_target(), "/RL", "LIMITED", "/F"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            return False, (r.stderr or r.stdout or "schtasks failed").strip()
+    except Exception as e:
+        return False, str(e)
+    # start it now, detached, so the dashboard works immediately
+    try:
+        if getattr(sys, "frozen", False):
+            subprocess.Popen([sys.executable, "--serve"], cwd=paths.app_dir())
+        else:
+            subprocess.Popen([sys.executable, paths.app_path("relay.py")], cwd=paths.app_dir())
+    except Exception:
+        pass
+    return True, "Live relay installed (starts at logon) and started now."
+
+
 def schedule_daily(time_hhmm="07:30"):
     """Register the daily POS push as a Windows scheduled task. (ok, message)."""
     if os.name != "nt":
@@ -212,14 +242,21 @@ def run():
         print(f"  Found {len(venues)} venue(s): {', '.join(venues)}")
     print()
 
-    if ask("Run automatically every morning? (Y/n)", "Y").lower().startswith("y"):
+    if ask("Run the daily summary automatically every morning? (Y/n)", "Y").lower().startswith("y"):
         sok, smsg = schedule_daily()
         print("  " + smsg)
     print("\n  Sending the first update now...")
     pok, pmsg = first_push()
     print("  " + (pmsg.splitlines()[-1] if pmsg else ("done" if pok else "failed")))
 
-    print("\n  All set. Your dashboard will update every morning.\n")
+    print("\n  The live relay lets managers see live data (Brief, Overview, Flags,")
+    print("  Ask) on their phones. It runs quietly in the background on this PC.")
+    if ask("  Install and start the live relay now? (Y/n)", "Y").lower().startswith("y"):
+        rok, rmsg = schedule_relay()
+        print("  " + rmsg)
+
+    print("\n  All set. Your dashboard updates every morning, and the live")
+    print("  screens work whenever this PC is on.\n")
     input("  Press Enter to close.")
     return 0
 

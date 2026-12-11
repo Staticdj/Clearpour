@@ -130,6 +130,32 @@ CREATE TABLE IF NOT EXISTS login_code (
 )
 """
 
+# Relay queue: the dashboard enqueues a request (kind=overview/flags/brief/ask/
+# venues) and the on-site connector claims it, runs it against the live Idealpos
+# DB, and posts the result back. params/result are JSON strings.
+DDL_RELAY_JOB = """
+CREATE TABLE IF NOT EXISTS relay_job (
+  id       TEXT PRIMARY KEY,
+  kind     TEXT,
+  params   TEXT,
+  status   TEXT DEFAULT 'pending',
+  result   TEXT,
+  error    TEXT,
+  created  BIGINT,
+  claimed  BIGINT DEFAULT 0,
+  done     BIGINT DEFAULT 0
+)
+"""
+
+# Small key/value for connector heartbeat + capabilities (e.g. askEnabled).
+DDL_RELAY_STATE = """
+CREATE TABLE IF NOT EXISTS relay_state (
+  k        TEXT PRIMARY KEY,
+  v        TEXT,
+  updated  BIGINT
+)
+"""
+
 
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
@@ -170,6 +196,8 @@ def init(path):
     _run(path, DDL_POS_DAY)
     _run(path, DDL_DASH_USER)
     _run(path, DDL_LOGIN_CODE)
+    _run(path, DDL_RELAY_JOB)
+    _run(path, DDL_RELAY_STATE)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -393,3 +421,52 @@ def pos_venues(path):
                       "COUNT(*) AS days, MAX(business_date) AS latest "
                       "FROM pos_day GROUP BY venue, canonical ORDER BY venue",
                 fetch="all") or []
+
+
+# ------------------------------------------------------------ relay queue ----
+def relay_enqueue(path, job_id, kind, params_json):
+    _run(path, "INSERT INTO relay_job(id,kind,params,status,created) "
+               "VALUES(?,?,?,'pending',?)",
+         (job_id, kind, params_json, int(time.time())))
+
+
+def relay_claim(path, limit=10, reclaim_after=60):
+    """Return pending jobs not already claimed (or whose claim has gone stale,
+    so a crashed run is retried) and mark them claimed now."""
+    now = int(time.time())
+    rows = _run(path, "SELECT * FROM relay_job WHERE status='pending' "
+                      "AND (claimed=0 OR claimed < ?) ORDER BY created LIMIT ?",
+                (now - int(reclaim_after), int(limit)), fetch="all") or []
+    for r in rows:
+        _run(path, "UPDATE relay_job SET claimed=? WHERE id=?", (now, r["id"]))
+    return rows
+
+
+def relay_result(path, job_id, result=None, error=None):
+    if error is not None:
+        _run(path, "UPDATE relay_job SET status='error', error=?, done=? WHERE id=?",
+             (str(error)[:4000], int(time.time()), job_id))
+    else:
+        _run(path, "UPDATE relay_job SET status='done', result=?, done=? WHERE id=?",
+             (result, int(time.time()), job_id))
+
+
+def relay_get(path, job_id):
+    return _run(path, "SELECT * FROM relay_job WHERE id=?", (job_id,), fetch="one")
+
+
+def relay_cleanup(path, older_than_secs=900):
+    _run(path, "DELETE FROM relay_job WHERE created < ?",
+         (int(time.time()) - int(older_than_secs),))
+
+
+def relay_heartbeat(path, caps_json):
+    now = int(time.time())
+    if _run(path, "SELECT k FROM relay_state WHERE k='connector'", fetch="one"):
+        _run(path, "UPDATE relay_state SET v=?, updated=? WHERE k='connector'", (caps_json, now))
+    else:
+        _run(path, "INSERT INTO relay_state(k,v,updated) VALUES('connector',?,?)", (caps_json, now))
+
+
+def relay_last_seen(path):
+    return _run(path, "SELECT v, updated FROM relay_state WHERE k='connector'", fetch="one")

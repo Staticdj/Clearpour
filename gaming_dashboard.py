@@ -206,9 +206,10 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
     h.append('<div class=brand><span class=dot></span><h1>Clearpour</h1></div>')
     sel_name = next((v["name"] for v in canon_venues if v["canonical"] == selected), selected or "Venue")
     h.append(f'<p class=sub>{sel_name}</p>')
+    links = ['<a href="/dashboard" style="color:#8f4d17;font-weight:600">&larr; Dashboard</a>']
     if admin:
-        h.append('<p class=sub style="margin-top:-6px">'
-                 '<a href="/users" style="color:#8f4d17;font-weight:600">Manage users</a></p>')
+        links.append('<a href="/users" style="color:#8f4d17;font-weight:600">Manage users</a>')
+    h.append('<p class=sub style="margin-top:-6px">' + ' &middot; '.join(links) + '</p>')
 
     if len(canon_venues) > 1:
         chips = []

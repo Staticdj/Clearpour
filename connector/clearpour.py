@@ -2,12 +2,13 @@
 Single entry point for the Clearpour connector .exe.
 
   ClearpourSetup.exe            -> runs the setup wizard (first-time install)
+  ClearpourSetup.exe --serve    -> runs the live relay (serves the cloud dashboard)
   ClearpourSetup.exe --push     -> does the daily POS push (what the scheduled
                                    task runs every morning)
   ClearpourSetup.exe --find     -> searches this PC for the Idealpos database
   ClearpourSetup.exe --discover -> connect + list sites (diagnostics)
 
-As plain Python this is `python clearpour.py [--push|--find|--discover]`.
+As plain Python this is `python clearpour.py [--serve|--push|--find|--discover]`.
 """
 import os
 import sys
@@ -18,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import setup_wizard
 import pos_push
 import dbfind
+import relay
 
 
 def find():
@@ -30,6 +32,8 @@ def find():
 
 
 def main(argv):
+    if "--serve" in argv:
+        return relay.serve([a for a in argv if a != "--serve"])
     if "--push" in argv:
         return pos_push.main([a for a in argv if a != "--push"])
     if "--find" in argv:

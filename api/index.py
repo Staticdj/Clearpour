@@ -449,7 +449,16 @@ def logout(request: Request):
 
 @app.get("/dashboard")
 def dashboard(request: Request):
-    """Server-rendered dashboard. Access requires a signed-in (phone-login) user."""
+    """Main dashboard: the live POS app (Brief/Overview/Flags/Ask) mirrored from
+    the on-site connector. Access requires a signed-in (phone-login) user."""
+    if not _current_user(request):
+        return RedirectResponse("/login")
+    return FileResponse(os.path.join(WEB, "app.html"))
+
+
+@app.get("/gaming")
+def gaming_view(request: Request):
+    """Server-rendered gaming + pushed-POS summary. Signed-in users only."""
     user = _current_user(request)
     if not user:
         return RedirectResponse("/login")
@@ -551,6 +560,143 @@ async def api_users_delete(request: Request):
     store.user_delete(STORE, mobile)
     store.code_clear(STORE, mobile)
     return {"ok": True}
+
+
+# =========================================================================
+# Live relay: the dashboard enqueues a request; the on-site connector runs it
+# against the live Idealpos DB and posts the result back. This makes the cloud
+# dashboard show exactly what the on-site app shows (Brief/Overview/Flags/Ask).
+# =========================================================================
+RELAY_FRESH = 45        # seconds; connector considered online if seen within this
+
+
+def _connector_online():
+    ls = store.relay_last_seen(STORE)
+    import time as _t
+    return bool(ls and (_t.time() - int(ls.get("updated") or 0)) < RELAY_FRESH)
+
+
+def _connector_caps():
+    ls = store.relay_last_seen(STORE)
+    try:
+        return json.loads(ls["v"]) if ls and ls.get("v") else {}
+    except Exception:
+        return {}
+
+
+# ---- connector side (ingest-token auth) ----
+@app.get("/api/relay/poll")
+def relay_poll(request: Request):
+    """The on-site connector calls this every few seconds: records a heartbeat
+    (+ capabilities) and claims any pending jobs to run."""
+    _check_ingest_token(request)
+    caps = {"askEnabled": request.query_params.get("askEnabled") in ("1", "true", "yes")}
+    store.relay_heartbeat(STORE, json.dumps(caps))
+    store.relay_cleanup(STORE)
+    jobs = store.relay_claim(STORE, limit=10)
+    return {"jobs": [{"id": j["id"], "kind": j["kind"],
+                      "params": json.loads(j["params"] or "{}")} for j in jobs]}
+
+
+@app.post("/api/relay/result")
+async def relay_result(request: Request):
+    _check_ingest_token(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    jid = body.get("id")
+    if not jid:
+        raise HTTPException(status_code=400, detail="Missing job id.")
+    if body.get("error") is not None:
+        store.relay_result(STORE, jid, error=body.get("error"))
+    else:
+        store.relay_result(STORE, jid, result=json.dumps(body.get("result")))
+    return {"ok": True}
+
+
+# ---- dashboard side (session auth) ----
+def _enqueue(kind, params):
+    jid = secrets.token_hex(8)
+    store.relay_enqueue(STORE, jid, kind, json.dumps(params))
+    return {"jobId": jid, "online": _connector_online()}
+
+
+def _live_params(request: Request):
+    q = request.query_params
+    return {"period": q.get("period", "Yesterday"),
+            "venues": [v for v in q.getlist("venue") if v],
+            "locations": [l for l in q.getlist("location") if l]}
+
+
+@app.get("/api/live/me")
+def live_me(request: Request):
+    user = _current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    caps = _connector_caps()
+    return {"user": user["name"], "mobile": user["mobile"],
+            "admin": user["role"] == "admin", "business": "Clearpour",
+            "askEnabled": bool(caps.get("askEnabled")),
+            "connectorOnline": _connector_online()}
+
+
+@app.get("/api/live/venues")
+def live_venues(request: Request):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    return _enqueue("venues", {})
+
+
+@app.get("/api/live/overview")
+def live_overview(request: Request):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    return _enqueue("overview", _live_params(request))
+
+
+@app.get("/api/live/flags")
+def live_flags(request: Request):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    return _enqueue("flags", _live_params(request))
+
+
+@app.get("/api/live/brief")
+def live_brief(request: Request):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    p = _live_params(request)
+    p["period"] = request.query_params.get("period", "This week")
+    return _enqueue("brief", p)
+
+
+@app.post("/api/live/ask")
+async def live_ask(request: Request):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    return _enqueue("ask", {"question": (body.get("question") or "").strip(),
+                            "period": body.get("period", "Yesterday"),
+                            "venues": body.get("venues", []) or [],
+                            "locations": body.get("locations", []) or []})
+
+
+@app.get("/api/live/result/{job_id}")
+def live_result(request: Request, job_id: str):
+    if not _current_user(request):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    j = store.relay_get(STORE, job_id)
+    if not j:
+        return {"status": "unknown", "online": _connector_online()}
+    if j["status"] == "done":
+        return {"status": "done", "result": json.loads(j["result"] or "null")}
+    if j["status"] == "error":
+        return {"status": "error", "error": j.get("error") or "Failed on the connector."}
+    return {"status": "pending", "online": _connector_online()}
 
 
 @app.get("/api/entitlement")

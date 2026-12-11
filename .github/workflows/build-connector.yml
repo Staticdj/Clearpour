@@ -25,12 +25,20 @@ jobs:
           python-version: "3.12"
 
       - name: Install build tools
-        run: python -m pip install --upgrade pip pyinstaller pyodbc
+        run: python -m pip install --upgrade pip pyinstaller pyodbc requests
 
       - name: Build ClearpourSetup.exe
         run: >
           pyinstaller --onefile --console --name ClearpourSetup
           --hidden-import pyodbc
+          --hidden-import requests
+          --hidden-import relay
+          --hidden-import brief
+          --hidden-import ask
+          --hidden-import weather
+          --hidden-import events_au
+          --hidden-import rostering
+          --hidden-import roubler_connect
           --add-data "config.example.json;."
           --add-data "idealpos-map.json;."
           --add-data "pos/profiles.json;pos"
