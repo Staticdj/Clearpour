@@ -103,8 +103,10 @@ def serve(argv=None):
     thr = thresholds(cfg)
     ask_enabled = "1" if (cfg.get("ai") or {}).get("key") else "0"
     ctx = (db, mapping, cfg, day, thr)
-    poll_url = f"{base}/api/relay/poll?token={urllib.parse.quote(token)}&askEnabled={ask_enabled}"
-    result_url = f"{base}/api/relay/result?token={urllib.parse.quote(token)}"
+    # Token travels in the X-Clearpour-Token header (not the URL), so it never
+    # lands in server/proxy access logs. askEnabled is not a secret.
+    poll_url = f"{base}/api/relay/poll?askEnabled={ask_enabled}"
+    result_url = f"{base}/api/relay/result"
 
     print("Clearpour relay running - serving the cloud dashboard. Leave this open.")
     while True:

@@ -383,6 +383,13 @@ def _current_user(request: Request):
     return store.user_get(STORE, m) if m else None
 
 
+def _client_ip(request: Request):
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
 @app.get("/login")
 def login_page():
     return FileResponse(os.path.join(WEB, "login.html"))
@@ -391,6 +398,8 @@ def login_page():
 @app.post("/api/login/request")
 async def api_login_request(request: Request):
     """Step 1: a registered user enters their mobile; we text them a code."""
+    if not store.rate_allow(STORE, f"loginreq:{_client_ip(request)}", 20, 600):
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
     try:
         body = await request.json()
     except Exception:
@@ -420,6 +429,8 @@ async def api_login_request(request: Request):
 @app.post("/api/login/verify")
 async def api_login_verify(request: Request):
     """Step 2: user submits the code; on success we start their session."""
+    if not store.rate_allow(STORE, f"loginver:{_client_ip(request)}", 30, 600):
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
     try:
         body = await request.json()
     except Exception:

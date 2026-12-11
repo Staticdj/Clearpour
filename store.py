@@ -156,6 +156,14 @@ CREATE TABLE IF NOT EXISTS relay_state (
 )
 """
 
+# Simple rate-limit log: one row per hit, counted within a sliding window.
+DDL_RATE_EVENT = """
+CREATE TABLE IF NOT EXISTS rate_event (
+  bucket  TEXT,
+  ts      BIGINT
+)
+"""
+
 
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
@@ -198,6 +206,7 @@ def init(path):
     _run(path, DDL_LOGIN_CODE)
     _run(path, DDL_RELAY_JOB)
     _run(path, DDL_RELAY_STATE)
+    _run(path, DDL_RATE_EVENT)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -470,3 +479,16 @@ def relay_heartbeat(path, caps_json):
 
 def relay_last_seen(path):
     return _run(path, "SELECT v, updated FROM relay_state WHERE k='connector'", fetch="one")
+
+
+# ------------------------------------------------------------ rate limit ----
+def rate_allow(path, bucket, limit, window_secs):
+    """Record a hit and return True if the number of hits for `bucket` within the
+    last `window_secs` is within `limit`. Sliding window, DB-backed (works across
+    serverless instances)."""
+    now = int(time.time())
+    _run(path, "DELETE FROM rate_event WHERE ts < ?", (now - int(window_secs),))
+    _run(path, "INSERT INTO rate_event(bucket,ts) VALUES(?,?)", (bucket, now))
+    row = _run(path, "SELECT COUNT(*) AS n FROM rate_event WHERE bucket=? AND ts >= ?",
+               (bucket, now - int(window_secs)), fetch="one")
+    return int((row or {}).get("n", 0)) <= int(limit)
