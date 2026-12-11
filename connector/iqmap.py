@@ -73,8 +73,17 @@ def preset_range(preset, day_start_hour):
 
 
 def previous_range(from_dt, to_dt):
+    """The comparison window for 'vs previous'.
+
+    For day- and week-length windows, compare against the SAME weekdays one week
+    earlier (e.g. this Mon-Fri vs last Mon-Fri, or a single day vs the same day
+    last week) so the comparison is like-for-like and matches the gaming view.
+    For longer windows (this/last month, last 30 days) keep the immediately
+    preceding block of equal length.
+    """
     span = to_dt - from_dt
-    return from_dt - span, from_dt
+    delta = timedelta(days=7) if span <= timedelta(days=8) else span
+    return from_dt - delta, to_dt - delta
 
 
 # ----------------------------------------------------------------------------
