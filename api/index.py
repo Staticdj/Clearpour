@@ -338,11 +338,20 @@ async def resend_inbound_webhook(request: Request):
     pdfs = {}
     eid = resend_inbound.email_id(payload)
     api_key = CFG.get("resendApiKey")
+    fp = (api_key[:6] + "..." + str(len(api_key))) if api_key else "none"
+    print("[resend-inbound] key fingerprint:", fp)
     if eid and api_key:
         try:
             pdfs = resend_inbound.fetch_attachments_api(eid, api_key, gi.classify)
         except Exception as e:
-            print("[resend-inbound] attachments API error:", repr(e))
+            body = ""
+            try:
+                import urllib.error as _ue
+                if isinstance(e, _ue.HTTPError):
+                    body = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                pass
+            print("[resend-inbound] attachments API error:", repr(e), "body:", body)
     # fallback: any download URLs embedded directly in the payload
     if "summary" not in pdfs or "clearance" not in pdfs:
         pdfs = {**resend_inbound.extract_pdfs(payload, gi.classify), **pdfs}
