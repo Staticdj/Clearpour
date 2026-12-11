@@ -97,6 +97,16 @@ app.add_middleware(
 )
 
 
+@app.get("/favicon.svg")
+def favicon_svg():
+    return FileResponse(os.path.join(WEB, "favicon.svg"), media_type="image/svg+xml")
+
+
+@app.get("/favicon.ico")
+def favicon_ico():
+    return FileResponse(os.path.join(WEB, "favicon.svg"), media_type="image/svg+xml")
+
+
 @app.get("/")
 def landing():
     # Public "coming soon" page for now. The real marketing page is index.html;

@@ -18,7 +18,7 @@ def _aud(v, nd=0):
 
 _HEAD = """<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Clearpour - Gaming</title>
+<link rel="icon" href="/favicon.svg"><title>Clearpour - Gaming</title>
 <link rel=preconnect href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
 <style>
@@ -76,7 +76,7 @@ details.sub[open]>summary::after{transform:rotate(-90deg)}
 
 
 def locked_page():
-    return _HEAD + """<div class=brand><span class=dot></span><h1>Clearpour</h1></div>
+    return _HEAD + """<div class=brand><svg viewBox="0 0 24 24" style="width:15px;height:15px;flex:none;vertical-align:middle" aria-hidden="true"><defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#cpg)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M8.2 6L7.7 19" stroke="#fff" stroke-opacity=".3" stroke-width="1" stroke-linecap="round"/></svg><h1>Clearpour</h1></div>
 <p class=sub>Gaming dashboard</p>
 <div class=card><b>Access needed.</b><p class=muted>Sign in to your Clearpour account,
 or open this page with your operator key.</p></div></div></body></html>"""
@@ -203,7 +203,7 @@ def _pos_section(h, pos_latest, pos_days):
 
 def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_days, machines, key="", admin=False):
     h = [_HEAD]
-    h.append('<div class=brand><span class=dot></span><h1>Clearpour</h1></div>')
+    h.append('<div class=brand><svg viewBox="0 0 24 24" style="width:15px;height:15px;flex:none;vertical-align:middle" aria-hidden="true"><defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#cpg)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M8.2 6L7.7 19" stroke="#fff" stroke-opacity=".3" stroke-width="1" stroke-linecap="round"/></svg><h1>Clearpour</h1></div>')
     sel_name = next((v["name"] for v in canon_venues if v["canonical"] == selected), selected or "Venue")
     h.append(f'<p class=sub>{sel_name}</p>')
     links = ['<a href="/dashboard" style="color:#8f4d17;font-weight:600">&larr; Dashboard</a>']

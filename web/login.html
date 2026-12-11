@@ -1,6 +1,7 @@
 <!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Clearpour - Sign in</title>
+<link rel="icon" href="/favicon.svg">
 <link rel=preconnect href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
 <style>
@@ -29,7 +30,7 @@ button:disabled{opacity:.6;cursor:default}
 .hide{display:none}
 </style></head><body>
 <div class=box>
-  <div class=brand><span class=dot></span><h1>Clearpour</h1></div>
+  <div class=brand><svg viewBox="0 0 24 24" style="width:16px;height:16px;flex:none" aria-hidden="true"><defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#cpg)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M8.2 6L7.7 19" stroke="#fff" stroke-opacity=".3" stroke-width="1" stroke-linecap="round"/></svg><h1>Clearpour</h1></div>
 
   <!-- Step 1: mobile number -->
   <form id=step1 onsubmit="return reqCode(event)">
