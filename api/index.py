@@ -99,7 +99,9 @@ app.add_middleware(
 
 @app.get("/")
 def landing():
-    return FileResponse(os.path.join(WEB, "index.html"))
+    # Public "coming soon" page for now. The real marketing page is index.html;
+    # restore it here when ready. /login (and the dashboard behind it) still work.
+    return FileResponse(os.path.join(WEB, "construction.html"))
 
 
 @app.get("/signup")
