@@ -19,6 +19,10 @@ import json
 import time
 import urllib.request
 
+# Identify this client honestly. urllib's default User-Agent is rejected by
+# Resend's API edge; a descriptive app UA is the standard, correct thing to send.
+UA = "Clearpour-Connector/1.0 (+https://clearpour.vercel.app)"
+
 
 def verify_svix(secret, headers, raw_body, tolerance=300):
     """Return True if the webhook signature is valid. `headers` is a case-
@@ -80,7 +84,7 @@ def _att_url(a):
 
 
 def download(url, timeout=30, max_bytes=8_000_000):
-    req = urllib.request.Request(url, headers={"User-Agent": "Clearpour/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(max_bytes)
 
@@ -100,7 +104,8 @@ def fetch_attachments_api(eid, api_key, classify, timeout=30):
     download the two report PDFs. Returns {'summary': bytes, 'clearance': bytes}."""
     url = f"https://api.resend.com/emails/receiving/{eid}/attachments"
     req = urllib.request.Request(url, headers={
-        "Authorization": f"Bearer {api_key}", "Accept": "application/json"})
+        "Authorization": f"Bearer {api_key}", "Accept": "application/json",
+        "User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         body = json.loads(r.read().decode("utf-8", "replace"))
     items = body.get("data") or body.get("attachments") or []
