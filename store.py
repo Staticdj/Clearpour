@@ -164,6 +164,19 @@ CREATE TABLE IF NOT EXISTS rate_event (
 )
 """
 
+# Interest/leads captured from the public "coming soon" page.
+DDL_LEAD = """
+CREATE TABLE IF NOT EXISTS lead (
+  id       TEXT PRIMARY KEY,
+  name     TEXT,
+  email    TEXT,
+  phone    TEXT,
+  venue    TEXT,
+  note     TEXT,
+  created  BIGINT
+)
+"""
+
 
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
@@ -207,6 +220,7 @@ def init(path):
     _run(path, DDL_RELAY_JOB)
     _run(path, DDL_RELAY_STATE)
     _run(path, DDL_RATE_EVENT)
+    _run(path, DDL_LEAD)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -492,3 +506,15 @@ def rate_allow(path, bucket, limit, window_secs):
     row = _run(path, "SELECT COUNT(*) AS n FROM rate_event WHERE bucket=? AND ts >= ?",
                (bucket, now - int(window_secs)), fetch="one")
     return int((row or {}).get("n", 0)) <= int(limit)
+
+
+# ----------------------------------------------------------------- leads ----
+def lead_add(path, lead_id, name, email, phone="", venue="", note=""):
+    _run(path, "INSERT INTO lead(id,name,email,phone,venue,note,created) "
+               "VALUES(?,?,?,?,?,?,?)",
+         (lead_id, name, email, phone, venue, note, int(time.time())))
+
+
+def leads_list(path, limit=500):
+    return _run(path, "SELECT * FROM lead ORDER BY created DESC LIMIT ?",
+                (int(limit),), fetch="all") or []

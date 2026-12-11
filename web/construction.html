@@ -16,17 +16,69 @@ min-height:100vh;display:flex;align-items:center;justify-content:center;padding:
 color:var(--copper-d);background:#f4e7d8;border:1px solid var(--line);border-radius:999px;padding:5px 12px;margin-bottom:20px}
 h2{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:26px;margin:0 0 12px;line-height:1.25}
 p{color:var(--muted);margin:0 0 10px}
-.login{display:inline-block;margin-top:26px;color:var(--copper-d);text-decoration:none;font-weight:600;font-size:14px;
-border:1px solid var(--line);border-radius:10px;padding:10px 18px;background:var(--card)}
-.login:hover{border-color:var(--copper);color:var(--copper)}
-.foot{margin-top:30px;font-size:12px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:26px;text-align:left}
+.card h3{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:18px;margin:0 0 4px;text-align:center}
+.card .cs{color:var(--muted);font-size:13px;text-align:center;margin:0 0 16px}
+label{display:block;font-size:12px;font-weight:600;margin:10px 0 5px}
+input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:var(--bg)}
+input:focus,textarea:focus{outline:none;border-color:var(--copper);background:#fff}
+textarea{resize:vertical;min-height:58px}
+.submit{width:100%;margin-top:16px;padding:12px;border:0;border-radius:10px;background:var(--copper);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.submit:hover{background:var(--copper-d)}
+.submit:disabled{opacity:.6}
+.msg{font-size:13px;margin-top:12px;text-align:center;min-height:18px}
+.msg.err{color:#b23b2e}.msg.ok{color:var(--teal)}
+.login{display:inline-block;margin-top:22px;color:var(--copper-d);text-decoration:none;font-weight:600;font-size:14px}
+.login:hover{color:var(--copper)}
+.foot{margin-top:24px;font-size:12px;color:var(--muted)}
+.thanks{text-align:center;padding:14px 0}
+.thanks h3{font-family:Fraunces,Georgia,serif;font-size:19px;margin:0 0 6px}
 </style></head><body>
 <div class=box>
   <div class=brand><span class=dot></span><h1>Clearpour</h1></div>
   <div class=tag>Coming soon</div>
   <h2>We're putting the finishing touches on things.</h2>
   <p>Venue intelligence for hospitality &mdash; your POS and gaming data, read and made sense of, on any phone.</p>
+
+  <div class=card id=form>
+    <h3>Want to know more?</h3>
+    <p class=cs>Leave your details and we'll be in touch.</p>
+    <form onsubmit="return submitInterest(event)">
+      <label for=name>Name</label>
+      <input id=name placeholder="Your name" autocomplete=name>
+      <label for=email>Email</label>
+      <input id=email type=email placeholder="you@example.com" autocomplete=email>
+      <label for=venue>Venue / business <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+      <input id=venue placeholder="e.g. The Royal Hotel">
+      <label for=note>Anything you'd like to know? <span style="color:var(--muted);font-weight:400">(optional)</span></label>
+      <textarea id=note placeholder="Your message"></textarea>
+      <button class=submit id=btn type=submit>Request information</button>
+      <div class="msg" id=msg></div>
+    </form>
+  </div>
+  <div class=card hide id=done style="display:none">
+    <div class=thanks><h3>Thanks &mdash; you're on the list.</h3>
+    <p class=cs>We'll be in touch at the email you gave us.</p></div>
+  </div>
+
   <a class=login href="/login">Staff sign in</a>
   <div class=foot>&copy; Clearpour</div>
 </div>
+<script>
+const $=id=>document.getElementById(id);
+async function submitInterest(e){
+  e.preventDefault();
+  const msg=$('msg'); msg.textContent=''; msg.className='msg';
+  const b=$('btn'); b.disabled=true; b.textContent='Sending...';
+  try{
+    const r=await fetch('/api/interest',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('name').value,email:$('email').value,venue:$('venue').value,note:$('note').value})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){ $('form').style.display='none'; $('done').style.display='block'; }
+    else { msg.textContent=j.detail||'Something went wrong. Please try again.'; msg.className='msg err'; }
+  }catch(_){ msg.textContent='Network error. Please try again.'; msg.className='msg err'; }
+  b.disabled=false; b.textContent='Request information';
+  return false;
+}
+</script>
 </body></html>

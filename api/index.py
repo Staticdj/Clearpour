@@ -104,6 +104,51 @@ def landing():
     return FileResponse(os.path.join(WEB, "construction.html"))
 
 
+@app.post("/api/interest")
+async def api_interest(request: Request):
+    """Public lead capture from the coming-soon page."""
+    if not store.rate_allow(STORE, f"interest:{_client_ip(request)}", 10, 3600):
+        raise HTTPException(status_code=429, detail="Too many submissions. Try again later.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = (body.get("name") or "").strip()[:120]
+    email = (body.get("email") or "").strip()[:160]
+    phone = (body.get("phone") or "").strip()[:40]
+    venue = (body.get("venue") or "").strip()[:160]
+    note = (body.get("note") or "").strip()[:1000]
+    import re as _re
+    if not name or not _re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(status_code=400, detail="Please enter your name and a valid email.")
+    store.lead_add(STORE, secrets.token_hex(8), name, email, phone, venue, note)
+    return {"ok": True}
+
+
+@app.get("/leads")
+def leads_page(request: Request):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse("/login")
+    if user["role"] != "admin":
+        return RedirectResponse("/dashboard")
+    return FileResponse(os.path.join(WEB, "leads.html"))
+
+
+@app.get("/api/leads")
+def api_leads(request: Request):
+    user = _current_user(request)
+    if not user or user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
+    import datetime as _dt
+    out = []
+    for l in store.leads_list(STORE):
+        out.append({"name": l["name"], "email": l["email"], "phone": l["phone"],
+                    "venue": l["venue"], "note": l["note"],
+                    "when": _dt.datetime.utcfromtimestamp(int(l["created"])).strftime("%Y-%m-%d %H:%M UTC")})
+    return {"leads": out}
+
+
 @app.get("/signup")
 def signup_page():
     return FileResponse(os.path.join(WEB, "signup.html"))

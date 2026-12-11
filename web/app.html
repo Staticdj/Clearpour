@@ -84,6 +84,7 @@ nav button.on{color:var(--blue);font-weight:600}
       <div><div class="biz" id="biz">Clearpour</div><div class="sub" id="who"></div></div>
       <div class="hright">
         <a class="hlink" href="/gaming">Gaming</a>
+        <a class="hlink hide" id="leadsLink" href="/leads">Signups</a>
         <a class="hlink hide" id="usersLink" href="/users">Users</a>
         <button class="bell" onclick="go('flags')" aria-label="Review flags">
           <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-5-1.6-1.6V10a5.4 5.4 0 0 0-4-5.2V4a1.4 1.4 0 0 0-2.8 0v.8A5.4 5.4 0 0 0 6.6 10v5.4L5 17a.8.8 0 0 0 .6 1.3h12.8A.8.8 0 0 0 19 17Z"/></svg>
@@ -161,7 +162,7 @@ async function init(){
   try{ me=await (await api('/api/live/me')).json(); }catch(e){ location.href='/login'; return; }
   if(!me.user){ location.href='/login'; return; }
   $('#biz').textContent=me.business||'Clearpour'; $('#who').textContent=me.user;
-  if(me.admin) $('#usersLink').classList.remove('hide');
+  if(me.admin){ $('#usersLink').classList.remove('hide'); $('#leadsLink').classList.remove('hide'); }
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
   setOffline(!me.connectorOnline);
   try{const v=await relay('venues'); VENUES=v.venues||[];}catch(e){}
