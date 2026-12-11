@@ -273,6 +273,19 @@ async function loadOverview(){
     h+='<div class="kpis">'+(d.kpis||[]).map(k=>`<div class="kpi"><div class="l">${esc(k.label)}</div><div class="v">${esc(k.value)}</div>${chg(k)}</div>`).join('')+'</div>';
     if(d.venues){h+=card('How each venue is trading','Sales and change on the previous period',
       d.venues.map(v=>`<div><div class="vrow"><span class="vname">${esc(v.name)}</span><span class="vval">${money(v.sales)} ${chgInline(v.change)}</span></div><div class="vbar" style="width:${Math.round(100*v.sales/maxv)}%"></div></div>`).join(''));}
+    if(d.categories&&d.categories.length){
+      const ctot=d.categories.reduce((a,x)=>a+x.sales,0)||1;
+      const inner=d.categories.map(cat=>{
+        const pct=Math.round(100*cat.sales/ctot);
+        const gmax=Math.max(1,...cat.groups.map(g=>g.sales));
+        const groups=cat.groups.slice(0,8).map(g=>`<div class="vrow"><span class="vname" style="font-size:12.5px;color:var(--mut)">${esc(g.name)}</span><span class="vval" style="font-size:12.5px">${money(g.sales)}</span></div><div class="vbar" style="width:${Math.round(100*g.sales/gmax)}%;height:5px;background:#cbd5e1"></div>`).join('');
+        return `<div style="margin-bottom:14px">
+          <div class="vrow"><span class="vname"><b>${esc(cat.name)}</b> <span style="color:var(--mut);font-size:12px">${pct}% of sales${cat.gpPct!=null?' · GP '+cat.gpPct+'%':''}</span></span><span class="vval">${money(cat.sales)} ${chgInline(cat.change)}</span></div>
+          <div class="vbar" style="width:${Math.round(100*cat.sales/ctot)}%"></div>
+          <div style="margin-top:7px">${groups}</div></div>`;
+      }).join('');
+      h+=card('Food &amp; beverage','Sales by category and group',inner);
+    }
     if(d.hours&&d.hours.length){
       const bars=d.hours.map(x=>`<div class="hbar ${x.sales>=maxh?'pk':''}" style="height:${Math.round(100*x.sales/maxh)}%"></div>`).join('');
       const labs=d.hours.map(x=>`<span>${x.hour}</span>`).join('');

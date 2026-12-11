@@ -84,6 +84,31 @@ def overview(db, mapping, period, venues, locations, day_start_hour):
     irows.sort(key=lambda r: -(float(r.get("Sales") or 0)))
     out["items"] = irows[:10]
 
+    # category breakdown: Food vs Beverage (Idealpos's own flag), with groups
+    crows = sales(["Sales category", "Group"], ["Sales", "Sales ex tax", "GP"], fr, to)
+    pcat = {(r.get("Sales category") or "Other"): float(r.get("Sales") or 0)
+            for r in sales(["Sales category"], ["Sales"], pf, pt)}
+    cats = {}
+    for r in crows:
+        cat = r.get("Sales category") or "Other"
+        grp = r.get("Group") or "(none)"
+        s = float(r.get("Sales") or 0)
+        d = cats.setdefault(cat, {"name": cat, "sales": 0.0, "ex": 0.0, "gp": 0.0, "groups": {}})
+        d["sales"] += s
+        d["ex"] += float(r.get("Sales ex tax") or 0)
+        d["gp"] += float(r.get("GP") or 0)
+        d["groups"][grp] = d["groups"].get(grp, 0.0) + s
+    order = {"Food": 0, "Beverage": 1, "Other": 2}
+    clist = []
+    for d in sorted(cats.values(), key=lambda x: order.get(x["name"], 9)):
+        groups = sorted(({"name": k, "sales": round(v, 2)} for k, v in d["groups"].items()),
+                        key=lambda x: -x["sales"])
+        clist.append({"name": d["name"], "sales": round(d["sales"], 2),
+                      "gpPct": round(100 * d["gp"] / d["ex"], 1) if d["ex"] else None,
+                      "change": _chg(d["sales"], pcat.get(d["name"])),
+                      "groups": groups})
+    out["categories"] = clist
+
     # takings by tender
     tsql, tp = iqmap.build_tender_sql(mapping, fr, to, venues, locations)
     if tsql:
