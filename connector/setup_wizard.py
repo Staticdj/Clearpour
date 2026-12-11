@@ -94,27 +94,58 @@ def _serve_target():
     return f'"{paths.app_path("serve.bat")}"'
 
 
-def schedule_relay():
-    """Register the live relay to start at logon (and start it now). (ok, message)."""
-    if os.name != "nt":
-        return False, "The live relay is a Windows background task (skipped here)."
-    cmd = ["schtasks", "/Create", "/SC", "ONLOGON", "/TN", "Clearpour live relay",
-           "/TR", _serve_target(), "/RL", "LIMITED", "/F"]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            return False, (r.stderr or r.stdout or "schtasks failed").strip()
-    except Exception as e:
-        return False, str(e)
-    # start it now, detached, so the dashboard works immediately
+def _start_relay_now():
+    """Launch the relay in its own window, detached, so it keeps running after
+    setup closes. No admin needed."""
     try:
         if getattr(sys, "frozen", False):
-            subprocess.Popen([sys.executable, "--serve"], cwd=paths.app_dir())
+            subprocess.Popen(["cmd", "/c", "start", "Clearpour relay", "/min",
+                              sys.executable, "--serve"], cwd=paths.app_dir(), shell=False)
         else:
-            subprocess.Popen([sys.executable, paths.app_path("relay.py")], cwd=paths.app_dir())
+            subprocess.Popen(["cmd", "/c", "start", "Clearpour relay", "/min",
+                              sys.executable, paths.app_path("relay.py")],
+                             cwd=paths.app_dir(), shell=False)
+        return True
     except Exception:
-        pass
-    return True, "Live relay installed (starts at logon) and started now."
+        return False
+
+
+def _install_autostart():
+    """Add a launcher to the user's Startup folder so the relay starts at logon.
+    This needs no administrator rights (unlike Task Scheduler)."""
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return False
+    startup = os.path.join(appdata, "Microsoft", "Windows", "Start Menu",
+                           "Programs", "Startup")
+    if not os.path.isdir(startup):
+        return False
+    try:
+        if getattr(sys, "frozen", False):
+            body = f'@echo off\r\nstart "Clearpour relay" /min "{sys.executable}" --serve\r\n'
+        else:
+            body = (f'@echo off\r\ncd /d "{paths.app_dir()}"\r\n'
+                    f'start "Clearpour relay" /min "{sys.executable}" relay.py\r\n')
+        with open(os.path.join(startup, "Clearpour relay.bat"), "w") as f:
+            f.write(body)
+        return True
+    except Exception:
+        return False
+
+
+def schedule_relay():
+    """Start the live relay now and set it to auto-start at logon. Works without
+    administrator rights (uses the Startup folder, not Task Scheduler)."""
+    if os.name != "nt":
+        return False, "The live relay is a Windows background task (skipped here)."
+    started = _start_relay_now()
+    auto = _install_autostart()
+    if started and auto:
+        return True, "Live relay started, and set to start automatically at logon."
+    if started:
+        return True, ("Live relay started. (Couldn't set auto-start - launch "
+                      "serve.bat after a reboot, or re-run as administrator.)")
+    return False, "Couldn't start the relay - double-click serve.bat to run it."
 
 
 def schedule_daily(time_hhmm="07:30"):
