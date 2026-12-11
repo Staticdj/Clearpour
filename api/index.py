@@ -462,11 +462,12 @@ def _role(user):
 
 
 def _is_super(user):
-    return _role(user) == "super_admin"
+    # 'admin' is the legacy super role (pre-migration): never lock the owner out.
+    return _role(user) in ("super_admin", "admin")
 
 
 def _can_manage_users(user):
-    return _role(user) in ("super_admin", "owner")
+    return _role(user) in ("super_admin", "admin", "owner")
 
 
 def _allowed_canon(user):
