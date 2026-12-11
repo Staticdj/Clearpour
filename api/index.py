@@ -140,7 +140,7 @@ def leads_page(request: Request):
     user = _current_user(request)
     if not user:
         return RedirectResponse("/login")
-    if user["role"] != "admin":
+    if not _is_super(user):          # signups are platform-level: super-admin only
         return RedirectResponse("/dashboard")
     return FileResponse(os.path.join(WEB, "leads.html"))
 
@@ -148,8 +148,8 @@ def leads_page(request: Request):
 @app.get("/api/leads")
 def api_leads(request: Request):
     user = _current_user(request)
-    if not user or user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="Admins only.")
+    if not _is_super(user):
+        raise HTTPException(status_code=403, detail="Not permitted.")
     import datetime as _dt
     out = []
     for l in store.leads_list(STORE):
@@ -454,6 +454,68 @@ def _current_user(request: Request):
     return store.user_get(STORE, m) if m else None
 
 
+# ---- roles & venue scoping ------------------------------------------------
+# Roles: super_admin (all sites, creates owners), owner (own sites, adds
+# managers), manager (one site). dash_user.venues holds canonical slugs, or '*'.
+def _role(user):
+    return (user or {}).get("role") or "manager"
+
+
+def _is_super(user):
+    return _role(user) == "super_admin"
+
+
+def _can_manage_users(user):
+    return _role(user) in ("super_admin", "owner")
+
+
+def _allowed_canon(user):
+    """Set of canonical venue slugs the user may see, or None for ALL."""
+    if not user:
+        return set()
+    v = (user.get("venues") or "").strip()
+    if _is_super(user) or v == "*":
+        return None
+    return {s for s in v.split(",") if s}
+
+
+def _all_canon_venues():
+    """Every known canonical venue, from stored gaming + POS data: {slug: name}."""
+    out = {}
+    for r in store.gaming_venues(STORE):
+        c, name = venuelib.canonical(r.get("venue_name") or r["venue"])
+        out.setdefault(c, name)
+    for r in store.pos_venues(STORE):
+        c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
+        _, name = venuelib.canonical(r.get("venue_name") or r["venue"])
+        out.setdefault(c, name)
+    return out
+
+
+def _canon_to_pos_names(allowed_canon):
+    """Map allowed canonical slugs -> the POS venue names the connector filters on."""
+    names = set()
+    for r in store.pos_venues(STORE):
+        c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
+        if c in allowed_canon:
+            names.add(r.get("venue_name") or r["venue"])
+    return names
+
+
+def _scope_live_params(user, params):
+    """Constrain a live job's `venues` to what the user may see. Never returns an
+    empty list for a scoped user (empty == all on the connector), so a user with
+    no resolvable venue gets a sentinel that matches nothing."""
+    allowed = _allowed_canon(user)
+    if allowed is None:
+        return params  # super_admin: as requested (empty = all)
+    names = _canon_to_pos_names(allowed)
+    req = [v for v in params.get("venues", []) if v]
+    use = [v for v in req if v in names] or sorted(names)
+    params["venues"] = use or ["\x00no-venue"]
+    return params
+
+
 def _client_ip(request: Request):
     xff = request.headers.get("x-forwarded-for", "")
     if xff:
@@ -520,7 +582,7 @@ async def api_login_verify(request: Request):
         raise HTTPException(status_code=404, detail="That number isn't registered.")
     request.session.clear()
     request.session["user_mobile"] = mobile
-    return {"ok": True, "admin": user["role"] == "admin"}
+    return {"ok": True, "admin": _can_manage_users(user)}
 
 
 @app.get("/logout")
@@ -558,6 +620,10 @@ def gaming_view(request: Request):
         _, name = venuelib.canonical(r.get("venue_name") or r["venue"])
         canon.setdefault(c, {"canonical": c, "name": name, "gaming": [], "pos": []})
         canon[c]["pos"].append(r["venue"])
+    # scope to the user's venues (owner/manager); super_admin sees all
+    allowed = _allowed_canon(user)
+    if allowed is not None:
+        canon = {c: v for c, v in canon.items() if c in allowed}
     canon_list = sorted(canon.values(), key=lambda v: v["name"])
 
     sel = request.query_params.get("venue")
@@ -583,17 +649,40 @@ def gaming_view(request: Request):
 
     html = gaming_dashboard.render(canon_list, sel, pos_latest, pos_days,
                                    gaming_latest, gaming_days, machines, key=key,
-                                   admin=(user["role"] == "admin"))
+                                   admin=_can_manage_users(user))
     return HTMLResponse(html)
 
 
 # ------------------------------------------------- user management (admin) ----
+def _assignable_venues(user):
+    """Canonical venues the caller may assign: all for super_admin, own for owner."""
+    known = _all_canon_venues()
+    allowed = _allowed_canon(user)
+    if allowed is None:
+        items = known
+    else:
+        items = {c: known.get(c, c.replace("-", " ").title()) for c in allowed}
+    return [{"slug": c, "name": n} for c, n in sorted(items.items(), key=lambda kv: kv[1])]
+
+
+def _manages(user, target):
+    """Can `user` see/manage `target` (a dash_user row)?"""
+    if _is_super(user):
+        return True
+    if _role(user) != "owner":
+        return False
+    if _role(target) != "manager":
+        return False
+    tv = {s for s in (target.get("venues") or "").split(",") if s}
+    return bool(tv) and tv.issubset(_allowed_canon(user) or set())
+
+
 @app.get("/users")
 def users_page(request: Request):
     user = _current_user(request)
     if not user:
         return RedirectResponse("/login")
-    if user["role"] != "admin":
+    if not _can_manage_users(user):
         return RedirectResponse("/dashboard")
     return FileResponse(os.path.join(WEB, "users.html"))
 
@@ -601,44 +690,74 @@ def users_page(request: Request):
 @app.get("/api/users")
 def api_users_list(request: Request):
     user = _current_user(request)
-    if not user or user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="Admins only.")
-    rows = store.users_list(STORE)
-    return {"users": [{"name": r["name"], "mobile": r["mobile"], "role": r["role"]}
-                      for r in rows],
-            "me": user["mobile"]}
+    if not _can_manage_users(user):
+        raise HTTPException(status_code=403, detail="Not permitted.")
+    names = _all_canon_venues()
+
+    def view(r):
+        vs = "*" if (r.get("venues") or "") == "*" else [s for s in (r.get("venues") or "").split(",") if s]
+        return {"name": r["name"], "mobile": r["mobile"], "role": r["role"],
+                "venues": vs,
+                "venueNames": "All sites" if vs == "*" else ", ".join(names.get(s, s) for s in vs)}
+
+    rows = [r for r in store.users_list(STORE) if _is_super(user) or r["mobile"] == user["mobile"] or _manages(user, r)]
+    return {"users": [view(r) for r in rows], "me": user["mobile"],
+            "myRole": _role(user), "canCreateOwner": _is_super(user),
+            "assignable": _assignable_venues(user)}
 
 
 @app.post("/api/users")
 async def api_users_add(request: Request):
     user = _current_user(request)
-    if not user or user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="Admins only.")
+    if not _can_manage_users(user):
+        raise HTTPException(status_code=403, detail="Not permitted.")
     try:
         body = await request.json()
     except Exception:
         body = {}
     name = (body.get("name") or "").strip()
     mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
-    role = "admin" if body.get("role") == "admin" else "user"
     if not name or not mobile:
         raise HTTPException(status_code=400, detail="Name and a valid mobile are required.")
-    store.user_add(STORE, mobile, name, role)
+
+    want_role = body.get("role")
+    req_venues = [v for v in (body.get("venues") or []) if v]
+    assignable = {v["slug"] for v in _assignable_venues(user)}
+
+    if _is_super(user):
+        role = want_role if want_role in ("owner", "manager") else "manager"
+    else:  # owner can only add managers, within their own venues
+        role = "manager"
+    bad = [v for v in req_venues if v not in assignable]
+    if bad:
+        raise HTTPException(status_code=403, detail="You can only assign your own venues.")
+    if not req_venues:
+        raise HTTPException(status_code=400, detail="Assign at least one venue.")
+    # don't let anyone edit an existing user they don't manage (e.g. the super_admin)
+    existing = store.user_get(STORE, mobile)
+    if existing and not _manages(user, existing) and existing["mobile"] != user["mobile"]:
+        raise HTTPException(status_code=403, detail="You can't modify that user.")
+    store.user_add(STORE, mobile, name, role, req_venues)
     return {"ok": True, "mobile": mobile}
 
 
 @app.post("/api/users/delete")
 async def api_users_delete(request: Request):
     user = _current_user(request)
-    if not user or user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="Admins only.")
+    if not _can_manage_users(user):
+        raise HTTPException(status_code=403, detail="Not permitted.")
     try:
         body = await request.json()
     except Exception:
         body = {}
     mobile = auth_sms.normalize_mobile(body.get("mobile", ""))
     if mobile == user["mobile"]:
-        raise HTTPException(status_code=400, detail="You can't remove your own admin account.")
+        raise HTTPException(status_code=400, detail="You can't remove your own account.")
+    target = store.user_get(STORE, mobile)
+    if not target:
+        return {"ok": True}
+    if not _manages(user, target):
+        raise HTTPException(status_code=403, detail="You can't remove that user.")
     store.user_delete(STORE, mobile)
     store.code_clear(STORE, mobile)
     return {"ok": True}
@@ -717,54 +836,71 @@ def live_me(request: Request):
     if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
     caps = _connector_caps()
+    allowed = _allowed_canon(user)
     return {"user": user["name"], "mobile": user["mobile"],
-            "admin": user["role"] == "admin", "business": "Clearpour",
+            "role": _role(user),
+            "admin": _is_super(user),              # legacy flag some UI still reads
+            "isSuper": _is_super(user),
+            "canManageUsers": _can_manage_users(user),
+            "venues": "*" if allowed is None else sorted(allowed),
+            "business": "Clearpour",
             "askEnabled": bool(caps.get("askEnabled")),
             "connectorOnline": _connector_online()}
 
 
 @app.get("/api/live/venues")
 def live_venues(request: Request):
-    if not _current_user(request):
+    user = _current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    return _enqueue("venues", {})
+    allowed = _allowed_canon(user)
+    if allowed is None:
+        return _enqueue("venues", {})       # super_admin: live full list
+    # scoped user: return only their venues (POS names the connector uses)
+    names = sorted(_canon_to_pos_names(allowed))
+    return {"direct": True, "venues": names}
 
 
 @app.get("/api/live/overview")
 def live_overview(request: Request):
-    if not _current_user(request):
+    user = _current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    return _enqueue("overview", _live_params(request))
+    return _enqueue("overview", _scope_live_params(user, _live_params(request)))
 
 
 @app.get("/api/live/flags")
 def live_flags(request: Request):
-    if not _current_user(request):
+    user = _current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    return _enqueue("flags", _live_params(request))
+    return _enqueue("flags", _scope_live_params(user, _live_params(request)))
 
 
 @app.get("/api/live/brief")
 def live_brief(request: Request):
-    if not _current_user(request):
+    user = _current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    p = _live_params(request)
+    p = _scope_live_params(user, _live_params(request))
     p["period"] = request.query_params.get("period", "This week")
     return _enqueue("brief", p)
 
 
 @app.post("/api/live/ask")
 async def live_ask(request: Request):
-    if not _current_user(request):
+    user = _current_user(request)
+    if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
     try:
         body = await request.json()
     except Exception:
         body = {}
-    return _enqueue("ask", {"question": (body.get("question") or "").strip(),
-                            "period": body.get("period", "Yesterday"),
-                            "venues": body.get("venues", []) or [],
-                            "locations": body.get("locations", []) or []})
+    p = _scope_live_params(user, {"venues": body.get("venues", []) or [],
+                                  "locations": body.get("locations", []) or []})
+    p["question"] = (body.get("question") or "").strip()
+    p["period"] = body.get("period", "Yesterday")
+    return _enqueue("ask", p)
 
 
 @app.get("/api/live/result/{job_id}")

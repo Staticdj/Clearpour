@@ -197,7 +197,8 @@ async function init(){
   try{ me=await (await api('/api/live/me')).json(); }catch(e){ location.href='/login'; return; }
   if(!me.user){ location.href='/login'; return; }
   $('#biz').textContent=me.business||'Clearpour'; $('#who').textContent=me.user;
-  if(me.admin){ $('#usersLink').classList.remove('hide'); $('#leadsLink').classList.remove('hide'); }
+  if(me.canManageUsers) $('#usersLink').classList.remove('hide');
+  if(me.isSuper) $('#leadsLink').classList.remove('hide');
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
   setOffline(!me.connectorOnline);
   updatePeriodLine();

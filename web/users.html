@@ -5,35 +5,40 @@
 <link rel=preconnect href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
 <style>
-:root{--ink:#1c1a17;--muted:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;
---copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b}
+:root{--ink:#1c1a17;--muted:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;--copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;padding:20px}
-.wrap{max-width:560px;margin:0 auto}
+.wrap{max-width:620px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px}
-.dot{width:14px;height:14px;border-radius:50%;background:linear-gradient(var(--copper),var(--teal))}
 h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:24px;margin:0}
-.sub{color:var(--muted);font-size:14px;margin:2px 0 20px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.sub{color:var(--muted);font-size:14px;margin:2px 0 16px}
+.nav{margin-bottom:16px}.nav a{color:var(--copper-d);text-decoration:none;font-weight:600;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
 h2{font-size:15px;margin:0 0 12px}
 label{display:block;font-size:13px;font-weight:600;margin:10px 0 6px}
-input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
-input:focus{outline:none;border-color:var(--copper)}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+input:focus,select:focus{outline:none;border-color:var(--copper)}
+.vgrid{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.vchip{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:14px;cursor:pointer;background:#fff}
+.vchip input{width:auto}
 button{padding:10px 14px;border:0;border-radius:10px;background:var(--copper);color:#fff;font:inherit;font-weight:600;cursor:pointer}
 button:hover{background:var(--copper-d)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .nm{font-weight:600}.mo{color:var(--muted);font-size:13px}
-.tag{font-size:11px;font-weight:600;color:var(--teal);border:1px solid var(--teal);border-radius:999px;padding:1px 8px;margin-left:6px}
+.tag{font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:6px}
+.tag.super{color:#7c2d12;border:1px solid #7c2d12}
+.tag.owner{color:var(--teal);border:1px solid var(--teal)}
+.tag.manager{color:var(--copper-d);border:1px solid var(--line)}
+.vn{color:var(--muted);font-size:12px;margin-top:2px}
 .del{background:none;color:#b23b2e;border:1px solid var(--line);padding:6px 10px;font-size:13px}
 .del:hover{background:#fbeceb}
 .err{color:#b23b2e;font-size:13px;min-height:18px;margin-top:8px}
-.nav{margin-bottom:16px}
-.nav a{color:var(--copper-d);text-decoration:none;font-weight:600;font-size:14px}
+.hint{color:var(--muted);font-size:12px;margin-top:4px}
 </style></head><body>
 <div class=wrap>
   <div class=brand><svg viewBox="0 0 24 24" style="width:16px;height:16px;flex:none" aria-hidden="true"><defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#cpg)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M8.2 6L7.7 19" stroke="#fff" stroke-opacity=".3" stroke-width="1" stroke-linecap="round"/></svg><h1>Clearpour</h1></div>
-  <p class=sub>Dashboard users</p>
+  <p class=sub>Users &amp; access</p>
   <div class=nav><a href="/dashboard">&larr; Back to dashboard</a></div>
 
   <div class=card>
@@ -43,6 +48,16 @@ button:hover{background:var(--copper-d)}
       <input id=name placeholder="e.g. Jane Smith">
       <label for=mobile>Mobile number</label>
       <input id=mobile type=tel inputmode=tel placeholder="04xx xxx xxx">
+      <div id=roleWrap style="display:none">
+        <label for=role>Role</label>
+        <select id=role onchange="renderVenues()">
+          <option value=manager>Venue manager (one or more sites)</option>
+          <option value=owner>Owner (their sites, can add managers)</option>
+        </select>
+      </div>
+      <label>Sites this person can access</label>
+      <div class=vgrid id=venues></div>
+      <div class=hint id=vhint></div>
       <div style="margin-top:14px"><button type=submit>Add user</button></div>
       <div class=err id=err></div>
     </form>
@@ -50,38 +65,59 @@ button:hover{background:var(--copper-d)}
 
   <div class=card>
     <h2>Current users</h2>
-    <div id=list>Loading...</div>
+    <div id=list>Loading&hellip;</div>
   </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let me='';
+let me='', myRole='', assignable=[], canCreateOwner=false;
+const esc=s=>(s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function renderVenues(){
+  $('#venues').innerHTML = assignable.map(v=>
+    `<label class=vchip><input type=checkbox value="${esc(v.slug)}"> ${esc(v.name)}</label>`).join('')
+    || '<span class=hint>No sites available to assign yet.</span>';
+  const role = canCreateOwner ? $('#role').value : 'manager';
+  $('#vhint').textContent = role==='owner'
+    ? 'The owner will see these sites and can add managers for them.'
+    : 'The manager will see only the sites you tick.';
+}
+
 async function load(){
-  const r=await fetch('/api/users'); if(!r.ok){ $('list').textContent='Could not load users.'; return; }
-  const j=await r.json(); me=j.me;
-  if(!j.users.length){ $('list').textContent='No users yet.'; return; }
-  $('list').innerHTML=j.users.map(u=>{
-    const admin=u.role==='admin'?'<span class=tag>Admin</span>':'';
-    const del=u.mobile===me?'<span class=mo>you</span>'
-      :`<button class=del onclick="rm('${u.mobile}')">Remove</button>`;
-    return `<div class=row><div><div class=nm>${esc(u.name)}${admin}</div>`+
-           `<div class=mo>${esc(u.mobile)}</div></div>${del}</div>`;
+  const r=await fetch('/api/users'); if(!r.ok){ $('#list').textContent='Could not load.'; return; }
+  const j=await r.json();
+  me=j.me; myRole=j.myRole; assignable=j.assignable||[]; canCreateOwner=!!j.canCreateOwner;
+  if(canCreateOwner) $('#roleWrap').style.display='block';
+  renderVenues();
+  if(!j.users.length){ $('#list').textContent='No users yet.'; return; }
+  $('#list').innerHTML=j.users.map(u=>{
+    const label = u.role==='super_admin'?'Super-admin':u.role==='owner'?'Owner':'Manager';
+    const cls = u.role==='super_admin'?'super':u.role;
+    const tag=`<span class="tag ${cls}">${label}</span>`;
+    const del = u.mobile===me ? '<span class=mo>you</span>'
+      : (u.role==='super_admin' ? '' : `<button class=del onclick="rm('${u.mobile}')">Remove</button>`);
+    return `<div class=row><div><div class=nm>${esc(u.name)}${tag}</div>`+
+           `<div class=mo>${esc(u.mobile)}</div>`+
+           `<div class=vn>${esc(u.venueNames||'')}</div></div>${del}</div>`;
   }).join('');
 }
-function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
 async function add(e){
-  e.preventDefault(); $('err').textContent='';
+  e.preventDefault(); $('#err').textContent='';
+  const venues=[...document.querySelectorAll('#venues input:checked')].map(c=>c.value);
+  const role = canCreateOwner ? $('#role').value : 'manager';
   const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name:$('name').value,mobile:$('mobile').value})});
-  if(r.ok){ $('name').value='';$('mobile').value=''; load(); }
-  else { let j={};try{j=await r.json()}catch(_){}; $('err').textContent=j.detail||'Could not add user.'; }
+    body:JSON.stringify({name:$('#name').value,mobile:$('#mobile').value,role,venues})});
+  if(r.ok){ $('#name').value='';$('#mobile').value='';
+    document.querySelectorAll('#venues input:checked').forEach(c=>c.checked=false); load(); }
+  else { let j={};try{j=await r.json()}catch(_){}; $('#err').textContent=j.detail||'Could not add user.'; }
   return false;
 }
 async function rm(mobile){
-  if(!confirm('Remove this user? They will lose access immediately.'))return;
+  if(!confirm('Remove this user? They lose access immediately.'))return;
   const r=await fetch('/api/users/delete',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({mobile})});
-  if(r.ok) load(); else alert('Could not remove that user.');
+  if(r.ok) load(); else { let j={};try{j=await r.json()}catch(_){}; alert(j.detail||'Could not remove.'); }
 }
 load();
 </script></body></html>

@@ -113,10 +113,14 @@ DDL_DASH_USER = """
 CREATE TABLE IF NOT EXISTS dash_user (
   mobile   TEXT PRIMARY KEY,
   name     TEXT,
-  role     TEXT DEFAULT 'user',
+  role     TEXT DEFAULT 'manager',
+  venues   TEXT DEFAULT '',
   created  BIGINT
 )
 """
+# Roles: 'super_admin' (you - all sites, creates owners), 'owner' (own sites,
+# adds managers), 'manager' (one site). `venues` is a comma-separated list of
+# canonical venue slugs, or '*' for all (super_admin).
 
 # One active login code per mobile (replaced on each request). Code is stored
 # only as an HMAC hash; `expires` is a unix time, `attempts` caps guesses.
@@ -226,24 +230,45 @@ def init(path):
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
     except Exception:
         pass
+    # roles/scoping migration: add venues column, promote legacy 'admin' to
+    # super_admin (all sites), and give any pre-existing user all sites so the
+    # change is non-breaking.
+    try:
+        _run(path, "ALTER TABLE dash_user ADD COLUMN venues TEXT DEFAULT ''")
+    except Exception:
+        pass
+    try:
+        _run(path, "UPDATE dash_user SET role='super_admin', venues='*' WHERE role='admin'")
+        _run(path, "UPDATE dash_user SET venues='*' WHERE (venues IS NULL OR venues='') AND role='super_admin'")
+    except Exception:
+        pass
 
 
 # ----------------------------------------------------- dashboard users ----
 def user_seed_admin(path, mobile, name="Owner"):
-    """Create the first admin if they don't exist. Never downgrades an existing row."""
+    """Create the super-admin (you) if absent. Never downgrades an existing row."""
     if not mobile or user_get(path, mobile):
         return
-    _run(path, "INSERT INTO dash_user(mobile,name,role,created) VALUES(?,?,?,?)",
-         (mobile, name, "admin", int(time.time())))
+    _run(path, "INSERT INTO dash_user(mobile,name,role,venues,created) VALUES(?,?,?,?,?)",
+         (mobile, name, "super_admin", "*", int(time.time())))
 
 
-def user_add(path, mobile, name, role="user"):
+def _norm_venues(role, venues):
+    if role == "super_admin":
+        return "*"
+    if isinstance(venues, (list, tuple, set)):
+        return ",".join(sorted({str(v).strip() for v in venues if str(v).strip()}))
+    return (venues or "").strip()
+
+
+def user_add(path, mobile, name, role="manager", venues=""):
+    v = _norm_venues(role, venues)
     if user_get(path, mobile):
-        _run(path, "UPDATE dash_user SET name=?, role=? WHERE mobile=?",
-             (name, role, mobile))
+        _run(path, "UPDATE dash_user SET name=?, role=?, venues=? WHERE mobile=?",
+             (name, role, v, mobile))
     else:
-        _run(path, "INSERT INTO dash_user(mobile,name,role,created) VALUES(?,?,?,?)",
-             (mobile, name, role, int(time.time())))
+        _run(path, "INSERT INTO dash_user(mobile,name,role,venues,created) VALUES(?,?,?,?,?)",
+             (mobile, name, role, v, int(time.time())))
     return user_get(path, mobile)
 
 
@@ -259,7 +284,8 @@ def user_delete(path, mobile):
 
 def users_list(path):
     return _run(path, "SELECT * FROM dash_user ORDER BY "
-                      "CASE WHEN role='admin' THEN 0 ELSE 1 END, name", fetch="all") or []
+                      "CASE role WHEN 'super_admin' THEN 0 WHEN 'owner' THEN 1 ELSE 2 END, name",
+                fetch="all") or []
 
 
 # -------------------------------------------------------- login codes ----
