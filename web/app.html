@@ -27,6 +27,9 @@ nav button{position:relative}
 nav .badge{top:4px;right:18px}
 .filters{display:flex;gap:8px;margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
 .filters select,.venbtn{background:#1F2937;color:#fff;border:1px solid #374151;border-radius:8px;padding:7px 10px;font-size:13px;white-space:nowrap}
+.periodline{margin-top:9px;font-size:12.5px;color:#D1D5DB}
+.periodline b{color:#fff;font-weight:600}
+.periodline .scope{color:#9CA3AF}
 .offline{background:#7C2D12;color:#FFEDD5;font-size:12px;padding:7px 10px;border-radius:8px;margin-top:8px}
 main{padding:12px 12px 90px;max-width:760px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
@@ -102,6 +105,7 @@ nav button.on{color:var(--blue);font-weight:600}
       </select>
       <button class="venbtn" id="venbtn" onclick="openVenues()">All venues</button>
     </div>
+    <div class="periodline" id="periodline"></div>
     <div class="offline hide" id="offline">The on-site connector isn't responding. Start Clearpour on the venue PC to see live data.</div>
   </header>
 
@@ -158,6 +162,37 @@ async function relay(kind, arg){
 }
 function setOffline(off){ $('#offline').classList.toggle('hide', !off); }
 
+/* ---- resolve the selected period to real dates (matches the connector) ---- */
+function periodDates(p){
+  const today=new Date(); today.setHours(12,0,0,0);
+  const dow=(today.getDay()+6)%7;           // Monday = 0, matching the connector
+  const add=(base,n)=>{const x=new Date(base); x.setDate(x.getDate()+n); return x;};
+  const dM=dt=>dt.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'});
+  const dY=dt=>dt.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  let f,t,single=false;
+  switch(p){
+    case 'Today': f=t=today; single=true; break;
+    case 'Yesterday': f=t=add(today,-1); single=true; break;
+    case 'This week': f=add(today,-dow); t=today; break;
+    case 'Last week': f=add(today,-(dow+7)); t=add(f,6); break;
+    case 'Last 7 days': f=add(today,-7); t=add(today,-1); break;
+    case 'This month': f=new Date(today.getFullYear(),today.getMonth(),1); t=today; break;
+    case 'Last month': { const first=new Date(today.getFullYear(),today.getMonth(),1); t=add(first,-1); f=new Date(t.getFullYear(),t.getMonth(),1); break; }
+    case 'Last 30 days': f=add(today,-30); t=add(today,-1); break;
+    default: f=t=add(today,-1); single=true;
+  }
+  return single ? dY(f) : (dM(f)+' – '+dY(t));
+}
+function venueScope(){
+  if(!SELV.length) return 'All venues';
+  if(SELV.length<=2) return SELV.join(', ');
+  return SELV.length+' venues';
+}
+function updatePeriodLine(){
+  const p=$('#period').value;
+  $('#periodline').innerHTML='Showing <b>'+periodDates(p)+'</b> <span class=scope>· '+venueScope()+'</span>';
+}
+
 async function init(){
   let me;
   try{ me=await (await api('/api/live/me')).json(); }catch(e){ location.href='/login'; return; }
@@ -166,6 +201,7 @@ async function init(){
   if(me.admin){ $('#usersLink').classList.remove('hide'); $('#leadsLink').classList.remove('hide'); }
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
   setOffline(!me.connectorOnline);
+  updatePeriodLine();
   try{const v=await relay('venues'); VENUES=v.venues||[];}catch(e){}
   fetchFlags(); reload();
   setInterval(pingStatus, 20000);
@@ -199,7 +235,7 @@ async function fetchFlags(force){
     relay('flags',key).then(d=>{FLAGCACHE.data=d;FLAGCACHE.pending=null;setBadge(d);return d;})};
   return FLAGCACHE.pending;
 }
-function reload(){ if(TAB==='overview')loadOverview(); else if(TAB==='flags')loadFlags(); else if(TAB==='brief')loadBrief(); else fetchFlags(); }
+function reload(){ updatePeriodLine(); if(TAB==='overview')loadOverview(); else if(TAB==='flags')loadFlags(); else if(TAB==='brief')loadBrief(); else fetchFlags(); }
 
 /* ---------- Manager's Brief ---------- */
 async function loadBrief(){
