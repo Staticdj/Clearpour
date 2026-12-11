@@ -119,7 +119,6 @@ nav button.on{color:var(--blue);font-weight:600}
   <nav>
     <button id="tab-brief" onclick="go('brief')">Brief</button>
     <button id="tab-overview" class="on" onclick="go('overview')">Overview</button>
-    <button id="tab-flags" onclick="go('flags')">Flags<span class="badge hide" id="badgeTab">0</span></button>
     <button id="tab-ask" class="on hide" onclick="go('ask')">Ask</button>
   </nav>
 </div>
@@ -212,8 +211,8 @@ function logout(){ location.href='/logout'; }
 function go(tab){
   TAB=tab;
   ['brief','overview','flags','ask'].forEach(t=>{
-    $('#view-'+t).classList.toggle('hide',t!==tab);
-    $('#tab-'+t).classList.toggle('on',t===tab);
+    const v=$('#view-'+t); if(v) v.classList.toggle('hide',t!==tab);
+    const b=$('#tab-'+t); if(b) b.classList.toggle('on',t===tab);  // flags has no tab (bell only)
   });
   if(tab==='ask'){if(!ASKED)renderAsk();}
   else reload();
@@ -272,7 +271,6 @@ async function loadOverview(){
     const maxv=Math.max(1,...(d.venues||[]).map(v=>v.sales));
     const maxh=Math.max(1,...(d.hours||[]).map(x=>x.sales));
     h+='<div class="kpis">'+(d.kpis||[]).map(k=>`<div class="kpi"><div class="l">${esc(k.label)}</div><div class="v">${esc(k.value)}</div>${chg(k)}</div>`).join('')+'</div>';
-    h+='<div id="ovflags"></div>';
     if(d.venues){h+=card('How each venue is trading','Sales and change on the previous period',
       d.venues.map(v=>`<div><div class="vrow"><span class="vname">${esc(v.name)}</span><span class="vval">${money(v.sales)} ${chgInline(v.change)}</span></div><div class="vbar" style="width:${Math.round(100*v.sales/maxv)}%"></div></div>`).join(''));}
     if(d.hours&&d.hours.length){
@@ -296,25 +294,17 @@ async function loadOverview(){
         tbl(['Clerk',...keys,'Amount'],d.watch.map(w=>[w.clerk,...keys.map(k=>fmt(w[k]||0,0)),money(w.amount)])));
     }
     el.innerHTML=h;
-    loadOvFlags();
   }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
 }
-async function loadOvFlags(){
-  try{
-    const d=await fetchFlags();
-    if(!d.rows||!d.rows.length)return;
-    const top=d.rows.slice(0,4).map(r=>`<div style="margin:5px 0"><span class="lvl ${r.level}">${r.level.toUpperCase()}</span> ${esc(r.clerk)} — ${esc(r.why)}</div>`).join('');
-    $('#ovflags').innerHTML=`<div class="card alert"><div class="h2">${d.flagged} clerk(s) flagged for review</div><div style="margin-top:6px">${top}</div><button class="ex" style="margin-top:8px" onclick="go('flags')">Review all →</button></div>`;
-  }catch(e){}
-}
 
-/* ---------- Flags ---------- */
+/* ---------- Flags (reached via the notification bell only) ---------- */
 async function loadFlags(){
   const el=$('#view-flags'); el.innerHTML='<div class="loading">Checking…</div>';
   try{
     const d=await fetchFlags();
-    if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
-    let h='<div class="card summary">';
+    const back='<button class="ex" onclick="go(\'overview\')">← Back to dashboard</button>';
+    if(d.detail){el.innerHTML=back+'<div class="card">'+esc(d.detail)+'</div>';return;}
+    let h=back+'<div class="card summary">';
     if(!d.rows.length){h+=`${esc(d.period)} — nothing flagged. Checked ${d.clerks} clerk(s) against the limits and their peers.`;}
     else{h+=`${esc(d.period)} — <b>${d.flagged} clerk(s) flagged</b> (${d.high} higher priority), out of ${d.clerks} checked. These are prompts to look, not proof.`;}
     h+='</div>';
