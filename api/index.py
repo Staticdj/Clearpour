@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 import store
+import relaybus
 import billing
 import mailer
 import gaming_ingest as gi
@@ -774,13 +775,13 @@ RELAY_FRESH = 45        # seconds; connector considered online if seen within th
 
 
 def _connector_online():
-    ls = store.relay_last_seen(STORE)
+    ls = relaybus.last_seen(STORE)
     import time as _t
     return bool(ls and (_t.time() - int(ls.get("updated") or 0)) < RELAY_FRESH)
 
 
 def _connector_caps():
-    ls = store.relay_last_seen(STORE)
+    ls = relaybus.last_seen(STORE)
     try:
         return json.loads(ls["v"]) if ls and ls.get("v") else {}
     except Exception:
@@ -794,12 +795,12 @@ def relay_poll(request: Request):
     (+ capabilities) and claims any pending jobs to run."""
     _check_ingest_token(request)
     caps = {"askEnabled": request.query_params.get("askEnabled") in ("1", "true", "yes")}
-    store.relay_heartbeat(STORE, json.dumps(caps))
+    relaybus.heartbeat(STORE, json.dumps(caps))
     # Old jobs are tiny and harmless; sweeping them on every poll is a wasted DB
     # operation. Clean up roughly 1 poll in 40 - plenty to keep the table small.
     if random.random() < 0.025:
-        store.relay_cleanup(STORE)
-    jobs = store.relay_claim(STORE, limit=10)
+        relaybus.cleanup(STORE)
+    jobs = relaybus.claim(STORE, limit=10)
     return {"jobs": [{"id": j["id"], "kind": j["kind"],
                       "params": json.loads(j["params"] or "{}")} for j in jobs]}
 
@@ -815,16 +816,16 @@ async def relay_result(request: Request):
     if not jid:
         raise HTTPException(status_code=400, detail="Missing job id.")
     if body.get("error") is not None:
-        store.relay_result(STORE, jid, error=body.get("error"))
+        relaybus.result(STORE, jid, error=body.get("error"))
     else:
-        store.relay_result(STORE, jid, result=json.dumps(body.get("result")))
+        relaybus.result(STORE, jid, result=json.dumps(body.get("result")))
     return {"ok": True}
 
 
 # ---- dashboard side (session auth) ----
 def _enqueue(kind, params):
     jid = secrets.token_hex(8)
-    store.relay_enqueue(STORE, jid, kind, json.dumps(params))
+    relaybus.enqueue(STORE, jid, kind, json.dumps(params))
     return {"jobId": jid, "online": _connector_online()}
 
 
@@ -912,7 +913,7 @@ async def live_ask(request: Request):
 def live_result(request: Request, job_id: str):
     if not _current_user(request):
         raise HTTPException(status_code=401, detail="Sign in required.")
-    j = store.relay_get(STORE, job_id)
+    j = relaybus.get(STORE, job_id)
     if not j:
         return {"status": "unknown", "online": _connector_online()}
     if j["status"] == "done":

@@ -1,0 +1,182 @@
+"""
+Relay queue + connector heartbeat, backed by Redis when available.
+
+The on-site connector polls the cloud constantly, so this coordination traffic
+is high-frequency and ephemeral - a poor fit for Postgres, whose per-operation
+quota it exhausts. When an Upstash/Vercel-KV Redis is configured (via the usual
+REST env vars) we keep the relay queue and heartbeat there instead; Postgres is
+left for the durable venue data. With no Redis configured we fall back to the
+existing Postgres-backed functions in store.py, so nothing breaks before the
+integration is added.
+
+Redis access is over the Upstash REST API (plain HTTPS, no driver, no held
+connection) which suits Vercel's serverless functions. All Redis calls are
+best-effort: a failure degrades gracefully (the dashboard shows the connector
+as unreachable and the client retries) rather than 500-ing a request.
+
+Keys:
+  cp:relay:hb          JSON {"v": caps_json, "updated": ts}   - connector heartbeat
+  cp:relay:q           list of pending job ids (LPUSH in, RPOP out = FIFO)
+  cp:relay:job:<id>    JSON job record, TTL'd so nothing lingers
+"""
+import json
+import os
+import time
+import urllib.request
+
+import store
+
+HB_KEY = "cp:relay:hb"
+Q_KEY = "cp:relay:q"
+JOB_PREFIX = "cp:relay:job:"
+JOB_TTL = 900        # seconds a pending job lives before it's abandoned
+RESULT_TTL = 300     # seconds a finished result waits for the dashboard to fetch
+
+
+def _creds():
+    url = (os.environ.get("KV_REST_API_URL")
+           or os.environ.get("UPSTASH_REDIS_REST_URL"))
+    tok = (os.environ.get("KV_REST_API_TOKEN")
+           or os.environ.get("UPSTASH_REDIS_REST_TOKEN"))
+    if url and tok:
+        return url.rstrip("/"), tok
+    return None
+
+
+def using_redis():
+    return _creds() is not None
+
+
+def _post(path_suffix, payload):
+    creds = _creds()
+    if not creds:
+        raise RuntimeError("no redis")
+    base, tok = creds
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(base + path_suffix, data=data, method="POST",
+                                 headers={"Authorization": "Bearer " + tok,
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8", "replace") or "null")
+
+
+def _cmd(*args):
+    """Run a single Redis command, return its result (or raise)."""
+    out = _post("", [str(a) for a in args])
+    return (out or {}).get("result")
+
+
+def _pipe(cmds):
+    """Run several commands in one round-trip."""
+    return _post("/pipeline", [[str(a) for a in c] for c in cmds])
+
+
+def _jobkey(jid):
+    return JOB_PREFIX + str(jid)
+
+
+# --------------------------------------------------------------- heartbeat ----
+def heartbeat(path, caps_json):
+    if not using_redis():
+        return store.relay_heartbeat(path, caps_json)
+    try:
+        _cmd("SET", HB_KEY,
+             json.dumps({"v": caps_json, "updated": int(time.time())}))
+    except Exception:
+        pass        # best-effort: a missed heartbeat just blips "offline"
+
+
+def last_seen(path):
+    if not using_redis():
+        return store.relay_last_seen(path)
+    try:
+        v = _cmd("GET", HB_KEY)
+        return json.loads(v) if v else None
+    except Exception:
+        return None
+
+
+# ------------------------------------------------------------------- queue ----
+def enqueue(path, jid, kind, params_json):
+    if not using_redis():
+        return store.relay_enqueue(path, jid, kind, params_json)
+    body = json.dumps({"id": jid, "kind": kind, "params": params_json,
+                       "status": "pending", "created": int(time.time())})
+    try:
+        _pipe([["SET", _jobkey(jid), body, "EX", JOB_TTL],
+               ["LPUSH", Q_KEY, jid]])
+    except Exception:
+        pass        # dashboard will time out and let the user retry
+
+
+def claim(path, limit=10):
+    if not using_redis():
+        return store.relay_claim(path, limit=limit)
+    try:
+        ids = _cmd("RPOP", Q_KEY, int(limit))
+    except Exception:
+        return []
+    if not ids:
+        return []
+    if isinstance(ids, str):
+        ids = [ids]
+    try:
+        vals = _cmd("MGET", *[_jobkey(i) for i in ids])
+    except Exception:
+        return []
+    jobs = []
+    for v in (vals or []):
+        if not v:
+            continue
+        try:
+            d = json.loads(v)
+        except Exception:
+            continue
+        jobs.append({"id": d.get("id"), "kind": d.get("kind"),
+                     "params": d.get("params") or "{}"})
+    return jobs
+
+
+def result(path, jid, result=None, error=None):
+    if not using_redis():
+        return store.relay_result(path, jid, result=result, error=error)
+    try:
+        cur = _cmd("GET", _jobkey(jid))
+        d = json.loads(cur) if cur else {"id": jid}
+    except Exception:
+        d = {"id": jid}
+    if error is not None:
+        d["status"] = "error"
+        d["error"] = str(error)[:4000]
+    else:
+        d["status"] = "done"
+        d["result"] = result
+    d["done"] = int(time.time())
+    try:
+        _cmd("SET", _jobkey(jid), json.dumps(d), "EX", RESULT_TTL)
+    except Exception:
+        pass
+
+
+def get(path, jid):
+    if not using_redis():
+        return store.relay_get(path, jid)
+    try:
+        v = _cmd("GET", _jobkey(jid))
+    except Exception:
+        return None
+    if not v:
+        return None
+    try:
+        d = json.loads(v)
+    except Exception:
+        return None
+    return {"status": d.get("status"), "result": d.get("result"),
+            "error": d.get("error")}
+
+
+def cleanup(path):
+    # Redis entries carry TTLs, so there's nothing to sweep. Fall through to the
+    # Postgres sweeper only when Redis isn't in use.
+    if not using_redis():
+        return store.relay_cleanup(path)
