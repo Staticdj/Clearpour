@@ -17,6 +17,15 @@ def _aud(v, nd=0):
     return f"-{s}" if v < 0 else s
 
 
+def _date(iso):
+    """'2026-12-09' -> '09/12/2026'. Returns the input unchanged if unparseable."""
+    try:
+        y, m, d = str(iso).split("-")
+        return f"{d}/{m}/{y}"
+    except Exception:
+        return iso or "-"
+
+
 _MARK = ('<svg viewBox="0 0 24 24" style="width:17px;height:17px;flex:none" aria-hidden="true">'
          '<defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1">'
          '<stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs>'
@@ -108,7 +117,7 @@ def _trend_svg(days, valkey=None):
         col = "#15803D" if v >= 0 else "#B91C1C"
         bars.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{hgt:.1f}" rx="2" fill="{col}"/>')
     axis = f'<line x1="0" y1="{mid}" x2="{W}" y2="{mid}" stroke="#E5E7EB" stroke-width="1"/>'
-    first, last = vals[0][0], vals[-1][0]
+    first, last = _date(vals[0][0]), _date(vals[-1][0])
     return (f'<svg viewBox="0 0 {W} {H+22}" width="100%" preserveAspectRatio="none" '
             f'style="max-height:150px">{axis}{"".join(bars)}'
             f'<text x="0" y="{H+16}" font-size="12" fill="#6B7280">{first}</text>'
@@ -178,7 +187,7 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
                   'It appears after the first daily Utopia report is received.</div>'
                   '</main></body></html>')
 
-    period_line = f'<b>{sel_name}</b> &middot; Gaming &middot; Trading day {latest["business_date"]}'
+    period_line = f'<b>{sel_name}</b> &middot; Gaming &middot; Trading day {_date(latest["business_date"])}'
     h = [_HEAD, _header(sel_name, period_line, venues_html, admin, key), '<main>']
 
     gp = latest.get("gross_profit")
