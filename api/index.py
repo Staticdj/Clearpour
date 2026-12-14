@@ -681,9 +681,9 @@ def gaming_view(request: Request):
 
 
 # ------------------------------------------------- user management (admin) ----
-def _assignable_venues(user):
+def _assignable_venues(user, known=None):
     """Canonical venues the caller may assign: all for super_admin, own for owner."""
-    known = _all_canon_venues()
+    known = _all_canon_venues() if known is None else known
     allowed = _allowed_canon(user)
     if allowed is None:
         items = known
@@ -730,7 +730,7 @@ def api_users_list(request: Request):
     rows = [r for r in store.users_list(STORE) if _is_super(user) or r["mobile"] == user["mobile"] or _manages(user, r)]
     return {"users": [view(r) for r in rows], "me": user["mobile"],
             "myRole": _role(user), "canCreateOwner": _is_super(user),
-            "assignable": _assignable_venues(user)}
+            "assignable": _assignable_venues(user, known=names)}
 
 
 @app.post("/api/users")

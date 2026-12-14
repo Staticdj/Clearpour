@@ -201,7 +201,10 @@ def _connect(path):
     if _is_pg(path):
         import psycopg
         from psycopg.rows import dict_row
-        return psycopg.connect(path, row_factory=dict_row), True
+        # connect_timeout caps a hung connection so the serverless function fails
+        # fast (surfacing an error) instead of freezing until the platform kills
+        # it - which the browser would otherwise see as a stuck request.
+        return psycopg.connect(path, row_factory=dict_row, connect_timeout=8), True
     c = sqlite3.connect(path)
     c.row_factory = sqlite3.Row
     return c, False
