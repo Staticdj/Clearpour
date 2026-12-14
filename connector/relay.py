@@ -80,7 +80,8 @@ def run_job(ctx, kind, params):
         return logic.flags(db, mapping, period, venues, locs, day, thr)
     if kind == "brief":
         import brief as briefmod
-        return briefmod.build_brief(db, mapping, cfg, period, venues, locs, day, thr)
+        extra = {"gaming": params.get("gaming"), "events": params.get("events")}
+        return briefmod.build_brief(db, mapping, cfg, period, venues, locs, day, thr, extra=extra)
     if kind == "ask":
         import ask as askmod
         q = (params.get("question") or "").strip()

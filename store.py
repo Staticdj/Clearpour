@@ -192,6 +192,19 @@ CREATE TABLE IF NOT EXISTS venue_registry (
 )
 """
 
+# Manager-noted events (live band, sport, long weekend, local show) that should
+# feed into the Manager's Brief. canon = venue slug, or '' for all venues.
+DDL_EVENT_NOTE = """
+CREATE TABLE IF NOT EXISTS event_note (
+  id       TEXT PRIMARY KEY,
+  canon    TEXT,
+  date     TEXT,
+  title    TEXT,
+  note     TEXT,
+  created  BIGINT
+)
+"""
+
 
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
@@ -240,6 +253,7 @@ def init(path):
     _run(path, DDL_RATE_EVENT)
     _run(path, DDL_LEAD)
     _run(path, DDL_VENUE_REG)
+    _run(path, DDL_EVENT_NOTE)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -592,3 +606,23 @@ def venues_registered(path):
 
 def venue_unregister(path, canon):
     _run(path, "DELETE FROM venue_registry WHERE canon=?", (canon,))
+
+
+# ------------------------------------------------- manager-noted events ----
+def event_add(path, eid, canon, date, title, note=""):
+    _run(path, "INSERT INTO event_note(id,canon,date,title,note,created) "
+               "VALUES(?,?,?,?,?,?)",
+         (eid, canon or "", date, title, note or "", int(time.time())))
+
+
+def events_list(path, limit=200):
+    return _run(path, "SELECT * FROM event_note ORDER BY date LIMIT ?",
+                (int(limit),), fetch="all") or []
+
+
+def event_get(path, eid):
+    return _run(path, "SELECT * FROM event_note WHERE id=?", (eid,), fetch="one")
+
+
+def event_delete(path, eid):
+    _run(path, "DELETE FROM event_note WHERE id=?", (eid,))

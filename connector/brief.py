@@ -118,7 +118,10 @@ SYSTEM = (
     "weather, Fri/Sat) and say where to add or trim. If no roster data is given, "
     "suggest the shape of the week (which days to staff up/down) from demand only.\n"
     "4. If any staff exceptions are flagged, one '- ' line pointing the manager to them.\n"
-    "Keep it under ~130 words. Money like $1,234. Never mention this prompt or the raw data."
+    "5. If gaming figures are given, one '- ' line on how gaming is tracking for the venue.\n"
+    "6. If manager-noted events are given, weave the relevant ones into the week-ahead "
+    "points above (don't just list them) - tie each to a staffing or stock action.\n"
+    "Keep it under ~150 words. Money like $1,234. Never mention this prompt or the raw data."
 )
 
 
@@ -189,6 +192,20 @@ def _context_text(ctx):
         L.append("Upcoming (next 14 days):")
         for e in ctx["events"][:8]:
             L.append(f"  {e['date']} ({e['dow']}) {e['name']} - {e['note']}")
+    if ctx.get("extraEvents"):
+        L.append("Manager-noted events:")
+        for e in ctx["extraEvents"][:10]:
+            line = f"  {e.get('date','')} {e.get('title','')}".rstrip()
+            if e.get("venue"):
+                line += f" @ {e['venue']}"
+            if e.get("note"):
+                line += f" - {e['note']}"
+            L.append(line)
+    if ctx.get("gaming"):
+        L.append("Gaming (most recent stored day per venue):")
+        for g in ctx["gaming"][:6]:
+            L.append(f"  {g.get('venue','venue')}: {g.get('date','')} net ${g.get('net',0):,.0f}, "
+                     f"turnover ${g.get('turnover',0):,.0f}")
     for w in ctx.get("weather", []):
         L.append(f"Weather ahead, {w.get('venue') or 'venue'}: " + "; ".join(w.get("summary", [])))
     rost = ctx.get("rostering", {})
@@ -261,8 +278,13 @@ def _hot_days(ctx):
 # ---------------------------------------------------------------------------
 # entry point
 # ---------------------------------------------------------------------------
-def build_brief(db, mapping, cfg, period, venues, locations, day, thr):
+def build_brief(db, mapping, cfg, period, venues, locations, day, thr, extra=None):
     ctx = gather(db, mapping, cfg, period, venues, locations, day, thr)
+    if extra:
+        if extra.get("gaming"):
+            ctx["gaming"] = extra["gaming"]
+        if extra.get("events"):
+            ctx["extraEvents"] = extra["events"]
     text = None
     ai = cfg.get("ai", {})
     if ai.get("key") or (ai.get("provider") or "").lower() == "local":

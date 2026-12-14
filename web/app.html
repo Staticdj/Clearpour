@@ -241,9 +241,12 @@ function reload(){ updatePeriodLine(); if(TAB==='overview')loadOverview(); else 
 async function loadBrief(){
   const el=$('#view-brief'); el.innerHTML='<div class="loading">Building your brief…</div>';
   try{
+    let ev={events:[],venues:[]};
+    try{ const er=await fetch('/api/events'); if(er.ok) ev=await er.json(); }catch(_){}
     const d=await relay('brief',qs());
     if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
-    let h=card("Manager's brief", esc(d.period)+(d.source==='ai'?'':' · auto summary'),
+    let h='<div style="margin-bottom:10px"><button onclick="loadBrief()" style="background:none;border:1px solid var(--line);color:var(--mut);border-radius:9px;padding:7px 12px;font:inherit;cursor:pointer">&#8635; Regenerate brief</button></div>';
+    h+=card("Manager's brief", esc(d.period)+(d.source==='ai'?'':' · auto summary'),
       '<div class="ans">'+esc(d.brief||'')+'</div>');
     if(d.events&&d.events.length){
       h+='<div class="card"><div class="h2">Coming up</div><div class="sub2">Holidays & trade days in the next 3 weeks</div>'+
@@ -258,8 +261,46 @@ async function loadBrief(){
       h+=card('Rostered ahead','From '+esc(r.venues[0].source),
         r.venues.map(v=>`<div class="vrow"><span class="vname">${esc(v.venue)}</span><span class="vval">${v.hours}h${v.cost!=null?' · '+money(v.cost):''}</span></div>`).join(''));
     }
+    h+=eventsCardHtml(ev);
     el.innerHTML=h;
   }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+}
+
+function eventsCardHtml(ev){
+  const list=(ev.events||[]).length
+    ? ev.events.map(e=>`<div style="display:flex;justify-content:space-between;gap:10px;margin:7px 0;align-items:flex-start">`+
+        `<div><b>${esc(e.date)}</b> ${esc(e.title)} <span style="color:var(--mut)">${esc(e.venueName||'')}</span>`+
+        (e.note?`<div style="color:var(--mut);font-size:12px">${esc(e.note)}</div>`:'')+`</div>`+
+        `<button onclick="delEvent('${esc(e.id)}')" style="background:none;border:1px solid var(--line);color:var(--mut);border-radius:8px;padding:4px 9px;cursor:pointer">&#10005;</button></div>`).join('')
+    : '<div class="sub2">None yet — add events so the brief factors them in.</div>';
+  const vopts='<option value="">All venues</option>'+
+    (ev.venues||[]).map(v=>`<option value="${esc(v.slug)}">${esc(v.name)}</option>`).join('');
+  const inp='width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:var(--card);margin-top:6px';
+  return card('Your events','These feed into the brief above',
+    list+
+    `<div style="margin-top:12px">`+
+    `<input id="evTitle" placeholder="e.g. Live band, UFC, long weekend" style="${inp}">`+
+    `<input id="evDate" type="date" style="${inp}">`+
+    `<select id="evVenue" style="${inp}">${vopts}</select>`+
+    `<input id="evNote" placeholder="Note (optional)" style="${inp}">`+
+    `<button onclick="addEvent()" style="margin-top:10px;padding:9px 14px;border:0;border-radius:9px;background:var(--accent,#b5631f);color:#fff;font:inherit;font-weight:600;cursor:pointer">Add event</button>`+
+    `<div class="err" id="evErr" style="color:#b23b2e;font-size:13px;margin-top:8px"></div>`+
+    `</div>`);
+}
+
+async function addEvent(){
+  const t=($('#evTitle').value||'').trim(), d=$('#evDate').value, v=$('#evVenue').value, n=($('#evNote').value||'').trim();
+  if(!t||!d){ $('#evErr').textContent='Enter a title and date.'; return; }
+  const r=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({title:t,date:d,venue:v,note:n})});
+  if(r.ok){ loadBrief(); }
+  else { let j={};try{j=await r.json()}catch(_){}; $('#evErr').textContent=(j&&j.detail)||'Could not add event.'; }
+}
+
+async function delEvent(id){
+  await fetch('/api/events/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id})});
+  loadBrief();
 }
 
 /* ---------- Overview ---------- */

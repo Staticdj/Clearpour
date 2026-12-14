@@ -825,6 +825,103 @@ async def api_venues_del(request: Request):
     return {"ok": True}
 
 
+# ---- manager-noted events (feed into the Manager's Brief) ----
+def _event_visible(user, canon):
+    """A '' (all-venue) event is visible to everyone; a venue event only to users
+    who can see that venue."""
+    allowed = _allowed_canon(user)
+    return (not canon) or (allowed is None) or (canon in allowed)
+
+
+@app.get("/api/events")
+def api_events_list(request: Request):
+    user = _current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    names = _all_canon_venues()
+    allowed = _allowed_canon(user)
+    out = []
+    for e in store.events_list(STORE):
+        c = e.get("canon") or ""
+        if not _event_visible(user, c):
+            continue
+        out.append({"id": e["id"], "date": e.get("date"), "title": e.get("title"),
+                    "note": e.get("note"), "venue": c,
+                    "venueName": names.get(c, c) if c else "All venues"})
+    venues = [{"slug": c, "name": n} for c, n in sorted(names.items(), key=lambda kv: kv[1])
+              if allowed is None or c in allowed]
+    return {"events": out, "venues": venues}
+
+
+@app.post("/api/events")
+async def api_events_add(request: Request):
+    user = _current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    title = (body.get("title") or "").strip()
+    date = (body.get("date") or "").strip()
+    canon = (body.get("venue") or "").strip()
+    note = (body.get("note") or "").strip()
+    if not title or not date:
+        raise HTTPException(status_code=400, detail="A title and date are required.")
+    if canon and not _event_visible(user, canon):
+        raise HTTPException(status_code=403, detail="That venue isn't yours to add events for.")
+    eid = secrets.token_hex(6)
+    store.event_add(STORE, eid, canon, date, title, note)
+    return {"ok": True, "id": eid}
+
+
+@app.post("/api/events/delete")
+async def api_events_del(request: Request):
+    user = _current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    eid = (body.get("id") or "").strip()
+    e = store.event_get(STORE, eid) if eid else None
+    if e and _event_visible(user, e.get("canon") or ""):
+        store.event_delete(STORE, eid)
+    return {"ok": True}
+
+
+def _brief_gaming(allowed):
+    """Latest stored gaming day per in-scope venue, for the brief context."""
+    out = []
+    for r in store.gaming_venues(STORE):
+        c, name = venuelib.canonical(r.get("venue_name") or r["venue"])
+        if allowed is not None and c not in allowed:
+            continue
+        days = store.gaming_days(STORE, r["venue"], 1)
+        if days:
+            d = days[0]
+            out.append({"venue": name, "date": d["business_date"],
+                        "net": d.get("gross_profit"), "turnover": d.get("turnover")})
+    return out
+
+
+def _brief_events(allowed):
+    """Upcoming manager-noted events in scope, for the brief context."""
+    today = time.strftime("%Y-%m-%d")
+    names = _all_canon_venues()
+    out = []
+    for e in store.events_list(STORE):
+        c = e.get("canon") or ""
+        if c and allowed is not None and c not in allowed:
+            continue
+        if (e.get("date") or "") < today:
+            continue
+        out.append({"date": e.get("date"), "title": e.get("title"),
+                    "note": e.get("note"), "venue": names.get(c, "") if c else ""})
+    return out
+
+
 @app.post("/api/users/delete")
 async def api_users_delete(request: Request):
     user = _current_user(request)
@@ -991,6 +1088,9 @@ def live_brief(request: Request):
         raise HTTPException(status_code=401, detail="Sign in required.")
     p = _scope_live_params(user, _live_params(request))
     p["period"] = request.query_params.get("period", "This week")
+    allowed = _allowed_canon(user)
+    p["gaming"] = _brief_gaming(allowed)      # whole-venue: POS + gaming
+    p["events"] = _brief_events(allowed)      # manager-noted events
     return _enqueue("brief", p)
 
 
