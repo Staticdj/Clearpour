@@ -116,7 +116,11 @@ app = FastAPI(title="Clearpour")
 app.add_middleware(
     SessionMiddleware,
     secret_key=_env("SESSION_SECRET") or secrets.token_hex(32),
-    https_only=True, same_site="lax", max_age=12 * 3600,
+    # Persistent, sliding login: the cookie survives browser restarts and is
+    # re-issued on every request, so it only lapses after 90 days without a
+    # visit. Removing a user still locks them out at once (_current_user
+    # re-checks the user table on each request); /logout ends it explicitly.
+    https_only=True, same_site="lax", max_age=90 * 24 * 3600,
 )
 
 
@@ -472,9 +476,20 @@ def gaming_summary(request: Request):
     }
 
 
+SESSION_REFRESH = 24 * 3600   # re-issue the login cookie at most once a day
+
+
 def _current_user(request: Request):
     m = request.session.get("user_mobile")
-    return store.user_get(STORE, m) if m else None
+    user = store.user_get(STORE, m) if m else None
+    if user:
+        # Touch the session so the cookie is re-sent with a fresh 90-day
+        # Max-Age: active users stay signed in indefinitely.
+        import time as _t
+        now = int(_t.time())
+        if now - int(request.session.get("ts") or 0) > SESSION_REFRESH:
+            request.session["ts"] = now
+    return user
 
 
 # ---- roles & venue scoping ------------------------------------------------
