@@ -78,7 +78,8 @@ def _db_url():
     # prefer the pooled standard Postgres string (best for serverless), skipping
     # any prisma+postgres:// (Accelerate) value our psycopg driver can't speak.
     # Falls back to an ephemeral SQLite file only when no Postgres var is present.
-    for k in ("CLEARPOUR_DB_URL", "DATABASE_URL_POOLED", "POSTGRES_URL",
+    for k in ("CLEARPOUR_DB_URL", "NEON_DATABASE_URL", "NEON_POSTGRES_URL",
+              "DATABASE_URL_POOLED", "POSTGRES_URL",
               "DATABASE_URL", "PRISMA_DATABASE_URL"):
         v = os.environ.get(k)
         if v and v.startswith("postgres"):
