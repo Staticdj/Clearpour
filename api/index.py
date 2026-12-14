@@ -97,6 +97,16 @@ STORE = _db_url()
 try:
     store.init(STORE)
     store.user_seed_admin(STORE, CFG["ownerMobile"], "Owner")
+    # Optionally seed the venue registry from CLEARPOUR_VENUES (comma-separated
+    # names), so a fresh database has assignable venues before any data arrives.
+    _seed_venues = _env("CLEARPOUR_VENUES", "")
+    if _seed_venues:
+        import venues as _vl
+        for _nm in _seed_venues.split(","):
+            _nm = _nm.strip()
+            if _nm:
+                _c, _disp = _vl.canonical(_nm)
+                store.venue_register(STORE, _c, _nm)
 except Exception:
     pass          # table may already exist / cold start; routes re-check
 billing.configure(CFG)
@@ -493,8 +503,12 @@ def _allowed_canon(user):
 
 
 def _all_canon_venues():
-    """Every known canonical venue, from stored gaming + POS data: {slug: name}."""
+    """Every known canonical venue: declared in the registry plus any seen in
+    stored gaming/POS data -> {slug: name}. The registry means venues are
+    assignable before any data has arrived for them (e.g. a brand-new database)."""
     out = {}
+    for r in store.venues_registered(STORE):
+        out.setdefault(r["canon"], r["name"])
     for r in store.gaming_venues(STORE):
         c, name = venuelib.canonical(r.get("venue_name") or r["venue"])
         out.setdefault(c, name)
@@ -752,6 +766,54 @@ async def api_users_add(request: Request):
         raise HTTPException(status_code=403, detail="You can't modify that user.")
     store.user_add(STORE, mobile, name, role, req_venues)
     return {"ok": True, "mobile": mobile}
+
+
+@app.get("/api/venues")
+def api_venues_list(request: Request):
+    user = _current_user(request)
+    if not _can_manage_users(user):
+        raise HTTPException(status_code=403, detail="Not permitted.")
+    reg = {r["canon"] for r in store.venues_registered(STORE)}
+    names = _all_canon_venues()
+    allowed = _allowed_canon(user)
+    out = []
+    for c, n in sorted(names.items(), key=lambda kv: kv[1]):
+        if allowed is not None and c not in allowed:
+            continue
+        out.append({"slug": c, "name": n, "registered": c in reg})
+    return {"venues": out, "canEdit": _is_super(user)}
+
+
+@app.post("/api/venues")
+async def api_venues_add(request: Request):
+    user = _current_user(request)
+    if not _is_super(user):
+        raise HTTPException(status_code=403, detail="Only the super-admin can add venues.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Enter a venue name.")
+    canon, _disp = venuelib.canonical(name)
+    store.venue_register(STORE, canon, name)
+    return {"ok": True, "slug": canon, "name": name}
+
+
+@app.post("/api/venues/delete")
+async def api_venues_del(request: Request):
+    user = _current_user(request)
+    if not _is_super(user):
+        raise HTTPException(status_code=403, detail="Only the super-admin can remove venues.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    slug = (body.get("slug") or "").strip()
+    if slug:
+        store.venue_unregister(STORE, slug)
+    return {"ok": True}
 
 
 @app.post("/api/users/delete")

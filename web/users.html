@@ -41,6 +41,18 @@ button:hover{background:var(--copper-d)}
   <p class=sub>Users &amp; access</p>
   <div class=nav><a href="/dashboard">&larr; Back to dashboard</a></div>
 
+  <div class=card id=venuesCard style="display:none">
+    <h2>Sites</h2>
+    <p class=hint>Add each venue once. These are the sites you can assign to users.</p>
+    <div id=venueList>Loading&hellip;</div>
+    <form onsubmit="return addVenue(event)" style="margin-top:12px">
+      <label for=vname>Add a site</label>
+      <input id=vname placeholder="e.g. Area Hotel">
+      <div style="margin-top:10px"><button type=submit>Add site</button></div>
+      <div class=err id=verr></div>
+    </form>
+  </div>
+
   <div class=card>
     <h2>Add a user</h2>
     <form onsubmit="return add(event)">
@@ -76,7 +88,7 @@ const esc=s=>(s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;
 function renderVenues(){
   $('#venues').innerHTML = assignable.map(v=>
     `<label class=vchip><input type=checkbox value="${esc(v.slug)}"> ${esc(v.name)}</label>`).join('')
-    || '<span class=hint>No sites available to assign yet.</span>';
+    || `<span class=hint>No sites yet${canCreateOwner?' - add one under Sites above first.':'.'}</span>`;
   const role = canCreateOwner ? $('#role').value : 'manager';
   $('#vhint').textContent = role==='owner'
     ? 'The owner will see these sites and can add managers for them.'
@@ -87,7 +99,7 @@ async function load(){
   const r=await fetch('/api/users'); if(!r.ok){ $('#list').textContent='Could not load.'; return; }
   const j=await r.json();
   me=j.me; myRole=j.myRole; assignable=j.assignable||[]; canCreateOwner=!!j.canCreateOwner;
-  if(canCreateOwner) $('#roleWrap').style.display='block';
+  if(canCreateOwner){ $('#roleWrap').style.display='block'; $('#venuesCard').style.display='block'; loadVenues(); }
   renderVenues();
   if(!j.users.length){ $('#list').textContent='No users yet.'; return; }
   $('#list').innerHTML=j.users.map(u=>{
@@ -100,6 +112,34 @@ async function load(){
            `<div class=mo>${esc(u.mobile)}</div>`+
            `<div class=vn>${esc(u.venueNames||'')}</div></div>${del}</div>`;
   }).join('');
+}
+
+async function loadVenues(){
+  const r=await fetch('/api/venues'); if(!r.ok){ return; }
+  const j=await r.json();
+  const vs=j.venues||[];
+  $('#venueList').innerHTML = vs.length ? vs.map(v=>
+    `<div class=row><div><div class=nm>${esc(v.name)}</div></div>`+
+    (j.canEdit?`<button class=del onclick="rmVenue('${esc(v.slug)}')">Remove</button>`:'')+
+    `</div>`).join('') : '<span class=hint>No sites yet - add your first below.</span>';
+}
+
+async function addVenue(e){
+  e.preventDefault(); $('#verr').textContent='';
+  const name=$('#vname').value.trim();
+  if(!name){ $('#verr').textContent='Enter a site name.'; return false; }
+  const r=await fetch('/api/venues',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name})});
+  if(r.ok){ $('#vname').value=''; loadVenues(); load(); }
+  else { let j={};try{j=await r.json()}catch(_){}; $('#verr').textContent=j.detail||'Could not add site.'; }
+  return false;
+}
+
+async function rmVenue(slug){
+  if(!confirm('Remove this site? Users assigned only to it will lose access.')) return;
+  await fetch('/api/venues/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({slug})});
+  loadVenues(); load();
 }
 
 async function add(e){

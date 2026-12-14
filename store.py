@@ -181,6 +181,17 @@ CREATE TABLE IF NOT EXISTS lead (
 )
 """
 
+# Venue registry: venues the super-admin declares, so they can be assigned to
+# managers and scoped before any POS/gaming data has arrived for them. The
+# canonical slug is the key; the display name is what the UI shows.
+DDL_VENUE_REG = """
+CREATE TABLE IF NOT EXISTS venue_registry (
+  canon    TEXT PRIMARY KEY,
+  name     TEXT,
+  created  BIGINT
+)
+"""
+
 
 def _is_pg(path):
     return isinstance(path, str) and "://" in path
@@ -225,6 +236,7 @@ def init(path):
     _run(path, DDL_RELAY_STATE)
     _run(path, DDL_RATE_EVENT)
     _run(path, DDL_LEAD)
+    _run(path, DDL_VENUE_REG)
     # lightweight migration for tables created before 'welcomed' existed
     try:
         _run(path, "ALTER TABLE accounts ADD COLUMN welcomed INTEGER DEFAULT 0")
@@ -547,3 +559,21 @@ def lead_add(path, lead_id, name, email, phone="", venue="", note=""):
 def leads_list(path, limit=500):
     return _run(path, "SELECT * FROM lead ORDER BY created DESC LIMIT ?",
                 (int(limit),), fetch="all") or []
+
+
+# --------------------------------------------------------- venue registry ----
+def venue_register(path, canon, name):
+    """Add/update a declared venue (idempotent on canonical slug)."""
+    now = int(time.time())
+    _run(path, "INSERT INTO venue_registry(canon,name,created) VALUES(?,?,?) "
+               "ON CONFLICT(canon) DO UPDATE SET name=excluded.name",
+         (canon, name, now))
+
+
+def venues_registered(path):
+    return _run(path, "SELECT canon, name FROM venue_registry ORDER BY name",
+                fetch="all") or []
+
+
+def venue_unregister(path, canon):
+    _run(path, "DELETE FROM venue_registry WHERE canon=?", (canon,))
