@@ -78,7 +78,12 @@ def _db_url():
     # prefer the pooled standard Postgres string (best for serverless), skipping
     # any prisma+postgres:// (Accelerate) value our psycopg driver can't speak.
     # Falls back to an ephemeral SQLite file only when no Postgres var is present.
-    for k in ("CLEARPOUR_DB_URL", "NEON_DATABASE_URL", "NEON_POSTGRES_URL",
+    for k in ("CLEARPOUR_DB_URL",
+              # Neon via the Vercel integration, installed with a "NEON_DATABASE_URL"
+              # env-var prefix -> its standard names get that prefix prepended.
+              # *_DATABASE_URL / *_POSTGRES_URL are the pooled connection string.
+              "NEON_DATABASE_URL_DATABASE_URL", "NEON_DATABASE_URL_POSTGRES_URL",
+              "NEON_DATABASE_URL", "NEON_POSTGRES_URL",
               "DATABASE_URL_POOLED", "POSTGRES_URL",
               "DATABASE_URL", "PRISMA_DATABASE_URL"):
         v = os.environ.get(k)
