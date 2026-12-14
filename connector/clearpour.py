@@ -7,6 +7,7 @@ Single entry point for the Clearpour connector .exe.
                                    task runs every morning)
   ClearpourSetup.exe --find     -> searches this PC for the Idealpos database
   ClearpourSetup.exe --discover -> connect + list sites (diagnostics)
+  ClearpourSetup.exe --maxfeed  -> runs the live MAX gaming feed (AVDA)
 
 As plain Python this is `python clearpour.py [--serve|--push|--find|--discover]`.
 """
@@ -40,6 +41,9 @@ def main(argv):
         return find()
     if "--discover" in argv:
         return pos_push.main(["--discover"])
+    if "--maxfeed" in argv:
+        from maxfeed import service as maxservice
+        return maxservice.run([a for a in argv if a != "--maxfeed"])
     return setup_wizard.run()
 
 

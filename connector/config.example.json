@@ -18,25 +18,21 @@
     "webhookSecret": "",
     "trialDays": 14
   },
-
   "cloud": {
     "_comment": "Daily POS push to the Clearpour cloud dashboard (pos_push.py). pushUrl is the hosted cloud layer; ingestToken is the GAMING_INGEST_TOKEN from Vercel (shared ingest secret). account tags which business this data belongs to. The connector auto-discovers every site in the database and pushes one summary per venue.",
     "pushUrl": "https://clearpour.vercel.app",
     "ingestToken": "PUT-YOUR-cpk_-INGEST-TOKEN-HERE",
     "account": "golden-crown"
   },
-
   "posProfile": "idealpos",
   "_posProfile_comment": "Which POS this install reads. Options are defined in pos/profiles.json (idealpos, swiftpos, ...). Leaving the old 'mappingPath' below also still works and means idealpos.",
   "mappingPath": "idealpos-map.json",
   "dayStartHour": 4,
-
   "host": "127.0.0.1",
   "port": 8080,
   "httpsOnly": true,
   "sessionHours": 12,
   "sessionSecret": "PUT-A-LONG-RANDOM-STRING-HERE",
-
   "db": {
     "server": "TRENT\\IDEALSQL",
     "database": "IPSTransaction",
@@ -46,7 +42,6 @@
     "queryTimeout": 120,
     "connectTimeout": 10
   },
-
   "ai": {
     "provider": "claude",
     "key": "",
@@ -54,7 +49,6 @@
     "localUrl": "http://localhost:11434/v1",
     "localModel": "qwen3:30b-a3b"
   },
-
   "flags": {
     "VoidSale": 50,
     "Refund": 50,
@@ -64,16 +58,29 @@
     "OutlierX": 2.5,
     "MinSales": 200
   },
-
   "venueMeta": {
     "_comment": "Lat/lon per venue (names must match the Idealpos site names) so the Manager's Brief can fetch the weather. Free, no key (Open-Meteo).",
-    "Area Hotel": { "lat": -34.2899, "lon": 146.0564 },
-    "Hotel Leeton": { "lat": -34.5600, "lon": 146.4000 },
-    "Clubhouse Hotel": { "lat": -34.8400, "lon": 148.9100 },
-    "Yenda Hotel": { "lat": -34.2560, "lon": 146.1900 },
-    "The Royal Hotel": { "lat": -34.8400, "lon": 148.9100 }
+    "Area Hotel": {
+      "lat": -34.2899,
+      "lon": 146.0564
+    },
+    "Hotel Leeton": {
+      "lat": -34.56,
+      "lon": 146.4
+    },
+    "Clubhouse Hotel": {
+      "lat": -34.84,
+      "lon": 148.91
+    },
+    "Yenda Hotel": {
+      "lat": -34.256,
+      "lon": 146.19
+    },
+    "The Royal Hotel": {
+      "lat": -34.84,
+      "lon": 148.91
+    }
   },
-
   "rostering": {
     "_comment": "provider = none | roubler | tanda. Read-only roster reads only, to compare planned staffing against forecast demand in the Manager's Brief. Golden Crown uses Roubler. Run roubler_connect.py once to create roubler_token.json, then set provider to 'roubler'.",
     "provider": "none",
@@ -95,9 +102,84 @@
     "tanda": {
       "token": "",
       "base": "https://my.tanda.co",
-      "venueMap": { "Area Hotel": 0 }
+      "venueMap": {
+        "Area Hotel": 0
+      }
     }
   },
-
-  "users": []
+  "users": [],
+  "maxApi": {
+    "_comment": "Live NSW gaming feed from MAX (AVDA, read-only) via the in-venue PC-MID. One connector instance per venue. Fill venueName; run `python -m maxfeed.enrol` once after MAX authorises you; confirm the two interop values noted in maxfeed/README.md.",
+    "enabled": false,
+    "host": "172.16.39.97",
+    "ports": {
+      "stomp": 61614,
+      "schema": 9400,
+      "enrol": 10098
+    },
+    "venueName": "Area Hotel",
+    "destination": "X/EGM.*.*.EGMMeterReading",
+    "messageType": "EGMMeterReading",
+    "certs": {
+      "clientCert": "map_api_client.crt",
+      "clientKey": "map_api_client.key",
+      "clientCsr": "map_api_client.csr",
+      "serverCa": "max_api_server.crt"
+    },
+    "csrSubject": {
+      "C": "AU",
+      "ST": "NSW",
+      "O": "Golden Crown Hotels",
+      "OU": "Clearpour",
+      "CN": "clearpour-area-hotel"
+    },
+    "pushIntervalSecs": 300,
+    "state": "maxfeed_state.json",
+    "meters": {
+      "_comment": "Override EGMMeterReading field names here once confirmed in the interop lab. Each value is a list of candidate field names.",
+      "egm_id": [
+        "egmId",
+        "serialNumber"
+      ],
+      "timestamp": [
+        "timestamp",
+        "eventTime"
+      ],
+      "turnover": [
+        "turnover",
+        "coinIn"
+      ],
+      "wins": [
+        "totalWins",
+        "coinOut"
+      ],
+      "net": [
+        "net"
+      ],
+      "money_in": [
+        "moneyIn",
+        "cashIn"
+      ],
+      "money_out": [
+        "moneyOut",
+        "cashOut"
+      ],
+      "denom": [
+        "denom",
+        "denomination"
+      ],
+      "name": [
+        "machineName",
+        "gameName"
+      ],
+      "serial": [
+        "serialNumber",
+        "serial"
+      ],
+      "house_no": [
+        "houseNo",
+        "egmId"
+      ]
+    }
+  }
 }
