@@ -72,10 +72,14 @@ CFG = {
     },
 }
 def _db_url():
-    # Prefer the pooled standard Postgres string (best for serverless). Skip any
-    # prisma+postgres:// (Accelerate) value - our psycopg driver can't speak it.
+    # CLEARPOUR_DB_URL is an explicit override we set by hand (e.g. a Neon pooled
+    # connection string); it wins over any integration-provided var so we can
+    # move databases without disconnecting the old integration. After that we
+    # prefer the pooled standard Postgres string (best for serverless), skipping
+    # any prisma+postgres:// (Accelerate) value our psycopg driver can't speak.
     # Falls back to an ephemeral SQLite file only when no Postgres var is present.
-    for k in ("DATABASE_URL_POOLED", "POSTGRES_URL", "DATABASE_URL", "PRISMA_DATABASE_URL"):
+    for k in ("CLEARPOUR_DB_URL", "DATABASE_URL_POOLED", "POSTGRES_URL",
+              "DATABASE_URL", "PRISMA_DATABASE_URL"):
         v = os.environ.get(k)
         if v and v.startswith("postgres"):
             return v
