@@ -6,3 +6,4 @@ clearpour.db
 .env.*
 .vercel
 node_modules/
+.env*
