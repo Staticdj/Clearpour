@@ -253,6 +253,10 @@ def init(path):
     except Exception:
         pass
     try:
+        _run(path, "ALTER TABLE dash_user ADD COLUMN last_seen BIGINT DEFAULT 0")
+    except Exception:
+        pass
+    try:
         _run(path, "UPDATE dash_user SET role='super_admin', venues='*' WHERE role='admin'")
         _run(path, "UPDATE dash_user SET venues='*' WHERE (venues IS NULL OR venues='') AND role='super_admin'")
     except Exception:
@@ -291,6 +295,14 @@ def user_get(path, mobile):
     if not mobile:
         return None
     return _run(path, "SELECT * FROM dash_user WHERE mobile=?", (mobile,), fetch="one")
+
+
+def user_touch(path, mobile, ts=None):
+    """Record that a user was just active (presence/last-seen)."""
+    if not mobile:
+        return
+    _run(path, "UPDATE dash_user SET last_seen=? WHERE mobile=?",
+         (int(ts if ts is not None else time.time()), mobile))
 
 
 def user_delete(path, mobile):

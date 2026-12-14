@@ -17,6 +17,7 @@ Configuration is via environment variables (set them in the Vercel dashboard):
 import os
 import sys
 import json
+import time
 import base64
 import random
 import secrets
@@ -721,11 +722,16 @@ def api_users_list(request: Request):
         raise HTTPException(status_code=403, detail="Not permitted.")
     names = _all_canon_venues()
 
+    now = int(time.time())
+
     def view(r):
         vs = "*" if (r.get("venues") or "") == "*" else [s for s in (r.get("venues") or "").split(",") if s]
+        ls = int(r.get("last_seen") or 0)
         return {"name": r["name"], "mobile": r["mobile"], "role": r["role"],
                 "venues": vs,
-                "venueNames": "All sites" if vs == "*" else ", ".join(names.get(s, s) for s in vs)}
+                "venueNames": "All sites" if vs == "*" else ", ".join(names.get(s, s) for s in vs),
+                "online": bool(ls) and (now - ls) < ONLINE_WINDOW,
+                "lastSeen": ls}
 
     rows = [r for r in store.users_list(STORE) if _is_super(user) or r["mobile"] == user["mobile"] or _manages(user, r)]
     return {"users": [view(r) for r in rows], "me": user["mobile"],
@@ -844,6 +850,8 @@ async def api_users_delete(request: Request):
 # dashboard show exactly what the on-site app shows (Brief/Overview/Flags/Ask).
 # =========================================================================
 RELAY_FRESH = 45        # seconds; connector considered online if seen within this
+ONLINE_WINDOW = 150     # seconds; a dash user is "online" if seen within this
+                        # (the dashboard pings /api/ping every ~60s while open)
 
 
 def _connector_online():
@@ -908,11 +916,29 @@ def _live_params(request: Request):
             "locations": [l for l in q.getlist("location") if l]}
 
 
+@app.post("/api/ping")
+def api_ping(request: Request):
+    """Presence heartbeat: the dashboard calls this periodically while open so the
+    super-admin can see who is currently online. Cheap single UPDATE."""
+    user = _current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    try:
+        store.user_touch(STORE, user["mobile"])
+    except Exception:
+        pass
+    return {"ok": True}
+
+
 @app.get("/api/live/me")
 def live_me(request: Request):
     user = _current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
+    try:
+        store.user_touch(STORE, user["mobile"])   # mark online on dashboard load
+    except Exception:
+        pass
     caps = _connector_caps()
     allowed = _allowed_canon(user)
     return {"user": user["name"], "mobile": user["mobile"],

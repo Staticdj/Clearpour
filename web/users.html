@@ -35,6 +35,9 @@ button:hover{background:var(--copper-d)}
 .del:hover{background:#fbeceb}
 .err{color:#b23b2e;font-size:13px;min-height:18px;margin-top:8px}
 .hint{color:var(--muted);font-size:12px;margin-top:4px}
+.pdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:middle;flex:none}
+.pdot.on{background:#1d9e75}
+.pdot.off{background:#cdc6b8}
 </style></head><body>
 <div class=wrap>
   <div class=brand><svg viewBox="0 0 24 24" style="width:16px;height:16px;flex:none" aria-hidden="true"><defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b5631f"/><stop offset="1" stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#cpg)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M8.2 6L7.7 19" stroke="#fff" stroke-opacity=".3" stroke-width="1" stroke-linecap="round"/></svg><h1>Clearpour</h1></div>
@@ -102,16 +105,27 @@ async function load(){
   if(canCreateOwner){ $('#roleWrap').style.display='block'; $('#venuesCard').style.display='block'; loadVenues(); }
   renderVenues();
   if(!j.users.length){ $('#list').textContent='No users yet.'; return; }
-  $('#list').innerHTML=j.users.map(u=>{
-    const label = u.role==='super_admin'?'Super-admin':u.role==='owner'?'Owner':'Manager';
-    const cls = u.role==='super_admin'?'super':u.role;
-    const tag=`<span class="tag ${cls}">${label}</span>`;
-    const del = u.mobile===me ? '<span class=mo>you</span>'
-      : (u.role==='super_admin' ? '' : `<button class=del onclick="rm('${u.mobile}')">Remove</button>`);
-    return `<div class=row><div><div class=nm>${esc(u.name)}${tag}</div>`+
-           `<div class=mo>${esc(u.mobile)}</div>`+
-           `<div class=vn>${esc(u.venueNames||'')}</div></div>${del}</div>`;
-  }).join('');
+  $('#list').innerHTML=j.users.map(rowHtml).join('');
+}
+
+function rowHtml(u){
+  const label = u.role==='super_admin'?'Super-admin':u.role==='owner'?'Owner':'Manager';
+  const cls = u.role==='super_admin'?'super':u.role;
+  const tag=`<span class="tag ${cls}">${label}</span>`;
+  const dot=`<span class="pdot ${u.online?'on':'off'}" title="${u.online?'Online now':'Offline'}"></span>`;
+  const del = u.mobile===me ? '<span class=mo>you</span>'
+    : (u.role==='super_admin' ? '' : `<button class=del onclick="rm('${u.mobile}')">Remove</button>`);
+  return `<div class=row><div><div class=nm>${dot}${esc(u.name)}${tag}</div>`+
+         `<div class=mo>${esc(u.mobile)}</div>`+
+         `<div class=vn>${esc(u.venueNames||'')}</div></div>${del}</div>`;
+}
+
+async function refreshList(){
+  try{
+    const r=await fetch('/api/users'); if(!r.ok) return;
+    const j=await r.json();
+    if(j.users && j.users.length) $('#list').innerHTML=j.users.map(rowHtml).join('');
+  }catch(_){}
 }
 
 async function loadVenues(){
@@ -160,4 +174,5 @@ async function rm(mobile){
   if(r.ok) load(); else { let j={};try{j=await r.json()}catch(_){}; alert(j.detail||'Could not remove.'); }
 }
 load();
+setInterval(refreshList, 30000);
 </script></body></html>
