@@ -199,12 +199,39 @@ def daily_summary(db, mapping, venue, day_start_hour, thr, period="yesterday"):
         return round(100 * (cur - prev) / prev, 1) if prev else None
 
     fl = flags(db, mapping, period, vfilter, None, day_start_hour, thr)
+
+    # Food/Beverage split from sales lines, stored so the cloud "day brief" can
+    # show Bar (Beverage) vs Food per day without a live connector round-trip.
+    def _cat_agg(a, b):
+        sql, p = iqmap.build_sales_sql(mapping, ["Sales category"],
+                                       ["Sales", "Sales ex tax", "GP"], a, b,
+                                       vfilter, None, day_start_hour, source="salesLines")
+        rows, _ = db.query(sql, p)
+        out = {}
+        for r in rows:
+            nm = r.get("Sales category") or "Other"
+            d = out.setdefault(nm, {"sales": 0.0, "ex": 0.0, "gp": 0.0})
+            d["sales"] += float(r.get("Sales") or 0)
+            d["ex"] += float(r.get("Sales ex tax") or 0)
+            d["gp"] += float(r.get("GP") or 0)
+        return out
+    try:
+        cnow, cprev = _cat_agg(fr, to), _cat_agg(pf, pt)
+        order = {"Food": 0, "Beverage": 1, "Other": 2}
+        categories = [{"name": n, "sales": round(cnow[n]["sales"], 2),
+                       "gpPct": round(100 * cnow[n]["gp"] / cnow[n]["ex"], 1) if cnow[n]["ex"] else None,
+                       "change": chg(cnow[n]["sales"], (cprev.get(n) or {}).get("sales"))}
+                      for n in sorted(cnow, key=lambda x: order.get(x, 9))]
+    except Exception:
+        categories = []
+
     return {
         "venue": venue, "businessDate": fr.date().isoformat(),
         "salesInc": round(sales, 2), "salesEx": round(c["Sales ex tax"], 2),
         "transactions": int(txns), "avgSale": round(avg, 2), "gpPct": round(gp, 1),
         "salesChange": chg(sales, pv["Sales"]), "txnChange": chg(txns, pv["Transactions"]),
         "flagged": fl.get("flagged", 0), "highFlags": fl.get("high", 0),
+        "extra": {"categories": categories},
     }
 
 

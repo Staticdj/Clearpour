@@ -4,6 +4,7 @@ main dashboard (app.html): dark sticky header, light cards, KPI grid. Gaming
 data only - POS lives on the main dashboard. Data is embedded by the /gaming
 route, so the page needs no client-side token.
 """
+import json
 
 
 def _aud(v, nd=0):
@@ -59,6 +60,13 @@ main{max-width:760px;margin:0 auto;padding:12px 12px 70px}
 .daypick{display:flex;align-items:center;gap:10px;padding:12px 14px}
 .daypick label{font-size:13px;font-weight:600;color:var(--mut)}
 .daypick select{flex:1;max-width:220px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:var(--card)}
+.briefgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.briefc{border:1px solid var(--line);border-radius:10px;padding:10px}
+.briefc .bl{font-size:12px;color:var(--mut);font-weight:600}
+.briefc .bv{font-size:18px;font-weight:600;margin:2px 0}
+.briefc .bs{font-size:11px;color:var(--mut)}
+.btot{margin-top:10px;font-size:13px;color:var(--mut)}
+.bnote{margin-top:8px;font-size:12px;color:var(--mut)}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
 .kpi .l{color:var(--mut);font-size:12px}
@@ -170,6 +178,57 @@ def _machine_rows(machines):
     return "".join(out)
 
 
+def _day_brief(venue_name, date_iso, gaming, pos_days):
+    """Structured Bar / Food / Gaming summary for one trading day. Bar+Food come
+    from the matching POS day's stored category split; Gaming from the gaming row."""
+    date = _date(date_iso)
+    pm = next((d for d in (pos_days or []) if d.get("business_date") == date_iso), None)
+    cats = {}
+    if pm and pm.get("extra"):
+        try:
+            ex = pm["extra"]
+            ex = json.loads(ex) if isinstance(ex, str) else ex
+            for c in (ex.get("categories") or []):
+                cats[c.get("name")] = c
+        except Exception:
+            cats = {}
+
+    def gpsub(c):
+        g, ch = c.get("gpPct"), c.get("change")
+        s = f'GP {g}%' if g is not None else ''
+        if ch is not None:
+            s += (' &middot; ' if s else '') + f'{"+" if ch >= 0 else ""}{ch}% vs last wk'
+        return s or '&nbsp;'
+
+    def chip(label, val, sub):
+        return (f'<div class=briefc><div class=bl>{label}</div>'
+                f'<div class=bv>{val}</div><div class=bs>{sub}</div></div>')
+
+    bar, food = cats.get("Beverage"), cats.get("Food")
+    chips = []
+    if bar:
+        chips.append(chip("Bar", _aud(bar.get("sales")), gpsub(bar)))
+    if food:
+        chips.append(chip("Food", _aud(food.get("sales")), gpsub(food)))
+    chips.append(chip("Gaming", _aud(gaming.get("gross_profit")),
+                      f'turnover {_aud(gaming.get("turnover"))}'))
+
+    total = ''
+    if pm:
+        total = (f'<div class=btot>Total POS sales {_aud(pm.get("sales_inc"))} '
+                 f'&middot; {pm.get("transactions") or "-"} txns'
+                 + (f' &middot; GP {pm.get("gp_pct")}%' if pm.get("gp_pct") is not None else '')
+                 + '</div>')
+    note = ''
+    if not bar and not food:
+        note = ('<div class=bnote>Bar/Food split isn\'t recorded for this day yet - it '
+                'starts saving from the next daily push.</div>' if pm
+                else '<div class=bnote>No POS data recorded for this day.</div>')
+    return ('<div class=card><div class=h2>Day brief</div>'
+            f'<div class=sub2>{date} &middot; {venue_name}</div>'
+            '<div class=briefgrid>' + ''.join(chips) + '</div>' + total + note + '</div>')
+
+
 def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_days, machines, key="", admin=False):
     sel_name = next((v["name"] for v in canon_venues if v["canonical"] == selected), selected or "Venue")
 
@@ -204,6 +263,9 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
         h.append('<div class="card daypick"><label for=gdate>Trading day</label>'
                  f'<select id=gdate onchange="location.href=\'/gaming?venue={selected}&date=\'+this.value">'
                  f'{opts}</select></div>')
+
+    # Day brief: Bar + Food (from the matching POS day) + Gaming, for this date
+    h.append(_day_brief(sel_name, cur, latest, pos_days))
 
     gp = latest.get("gross_profit")
     gcls = "pos" if (gp or 0) >= 0 else "neg"
