@@ -520,13 +520,31 @@ def _all_canon_venues():
     return out
 
 
+POS_SITES_KEY = "pos_site_names"   # relay_state key: connector's live Idealpos site list
+
+
+def _connector_site_names():
+    """Idealpos site names the connector last reported (cached from any 'venues'
+    relay job). Lets scoped users resolve their venues even when no daily POS
+    push has been stored yet (e.g. a fresh database)."""
+    try:
+        v = json.loads(store.state_get(STORE, POS_SITES_KEY) or "[]")
+        return [s for s in v if isinstance(s, str) and s]
+    except Exception:
+        return []
+
+
 def _canon_to_pos_names(allowed_canon):
-    """Map allowed canonical slugs -> the POS venue names the connector filters on."""
+    """Map allowed canonical slugs -> the POS venue names the connector filters on.
+    Sources: stored daily POS pushes, plus the connector's live site list."""
     names = set()
     for r in store.pos_venues(STORE):
         c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
         if c in allowed_canon:
             names.add(r.get("venue_name") or r["venue"])
+    for site in _connector_site_names():
+        if venuelib.canonical(site)[0] in allowed_canon:
+            names.add(site)
     return names
 
 
@@ -998,7 +1016,18 @@ async def relay_result(request: Request):
     if body.get("error") is not None:
         relaybus.result(STORE, jid, error=body.get("error"))
     else:
-        relaybus.result(STORE, jid, result=json.dumps(body.get("result")))
+        res = body.get("result")
+        relaybus.result(STORE, jid, result=json.dumps(res))
+        # A 'venues' job result is the connector's Idealpos site list: remember it
+        # so scoped users' venue filters resolve without a stored POS push.
+        if (isinstance(res, dict) and set(res) == {"venues"}
+                and isinstance(res["venues"], list)):
+            sites = sorted({s for s in res["venues"] if isinstance(s, str) and s})
+            if sites:
+                try:
+                    store.state_set(STORE, POS_SITES_KEY, json.dumps(sites))
+                except Exception:
+                    pass
     return {"ok": True}
 
 

@@ -565,6 +565,18 @@ def relay_last_seen(path):
     return _run(path, "SELECT v, updated FROM relay_state WHERE k='connector'", fetch="one")
 
 
+def state_set(path, k, v):
+    """Generic small key/value in relay_state (one UPSERT)."""
+    _run(path, "INSERT INTO relay_state(k,v,updated) VALUES(?,?,?) "
+               "ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated=excluded.updated",
+         (k, v, int(time.time())))
+
+
+def state_get(path, k):
+    row = _run(path, "SELECT v FROM relay_state WHERE k=?", (k,), fetch="one")
+    return (row or {}).get("v")
+
+
 # ------------------------------------------------------------ rate limit ----
 def rate_allow(path, bucket, limit, window_secs):
     """Record a hit and return True if the number of hits for `bucket` within the
