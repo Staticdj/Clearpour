@@ -56,6 +56,9 @@ main{max-width:760px;margin:0 auto;padding:12px 12px 70px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .h2{font-weight:600;font-size:15px;margin:0 0 2px}
 .sub2{color:var(--mut);font-size:12px;margin-bottom:10px}
+.daypick{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.daypick label{font-size:13px;font-weight:600;color:var(--mut)}
+.daypick select{flex:1;max-width:220px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:var(--card)}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
 .kpi .l{color:var(--mut);font-size:12px}
@@ -189,6 +192,18 @@ def render(canon_venues, selected, pos_latest, pos_days, gaming_latest, gaming_d
 
     period_line = f'<b>{sel_name}</b> &middot; Gaming &middot; Trading day {_date(latest["business_date"])}'
     h = [_HEAD, _header(sel_name, period_line, venues_html, admin, key), '<main>']
+
+    # trading-day picker: jump to any day already in the database
+    cur = latest["business_date"]
+    if len(days) > 1:
+        opts = "".join(
+            f'<option value="{d["business_date"]}"'
+            + (' selected' if d["business_date"] == cur else '') + '>'
+            + _date(d["business_date"]) + '</option>'
+            for d in days)
+        h.append('<div class="card daypick"><label for=gdate>Trading day</label>'
+                 f'<select id=gdate onchange="location.href=\'/gaming?venue={selected}&date=\'+this.value">'
+                 f'{opts}</select></div>')
 
     gp = latest.get("gross_profit")
     gcls = "pos" if (gp or 0) >= 0 else "neg"

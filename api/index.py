@@ -668,7 +668,10 @@ def gaming_view(request: Request):
             gdays += store.gaming_days(STORE, raw, 30)
         gdays.sort(key=lambda d: d["business_date"], reverse=True)
         gaming_days = gdays
-        gaming_latest = gdays[0] if gdays else None
+        # pick the requested trading day (?date=YYYY-MM-DD), else the latest
+        sel_date = request.query_params.get("date")
+        gaming_latest = (next((d for d in gdays if d["business_date"] == sel_date), gdays[0])
+                         if gdays else None)
         if gaming_latest:
             machines = store.gaming_machines(STORE, gaming_latest["venue"],
                                              gaming_latest["business_date"])
