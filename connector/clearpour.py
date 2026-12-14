@@ -8,6 +8,7 @@ Single entry point for the Clearpour connector .exe.
   ClearpourSetup.exe --find     -> searches this PC for the Idealpos database
   ClearpourSetup.exe --discover -> connect + list sites (diagnostics)
   ClearpourSetup.exe --maxfeed  -> runs the live MAX gaming feed (AVDA)
+  ClearpourSetup.exe --maxfeed-install -> start the MAX feed now + auto-start at logon
 
 As plain Python this is `python clearpour.py [--serve|--push|--find|--discover]`.
 """
@@ -44,6 +45,10 @@ def main(argv):
     if "--maxfeed" in argv:
         from maxfeed import service as maxservice
         return maxservice.run([a for a in argv if a != "--maxfeed"])
+    if "--maxfeed-install" in argv:
+        ok, msg = setup_wizard.schedule_maxfeed(force="--force" in argv)
+        print("  " + msg)
+        return 0 if ok else 1
     return setup_wizard.run()
 
 

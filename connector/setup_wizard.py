@@ -169,6 +169,88 @@ def schedule_relay():
     return False, "Couldn't start the relay - double-click serve.bat to run it."
 
 
+def _maxfeed_cmd():
+    """(argv, vbs_run) for launching the MAX feed, frozen or from source."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--maxfeed"], 'q & "' + sys.executable + '" & q & " --maxfeed"'
+    cp = paths.app_path("clearpour.py")
+    return ([_pythonw(), cp, "--maxfeed"],
+            'q & "' + _pythonw() + '" & q & " " & q & "' + cp + '" & q & " --maxfeed"')
+
+
+def _start_maxfeed_now():
+    try:
+        argv, _ = _maxfeed_cmd()
+        subprocess.Popen(argv, cwd=paths.app_dir(),
+                         creationflags=CREATE_NO_WINDOW, close_fds=True)
+        return True
+    except Exception:
+        return False
+
+
+def _install_maxfeed_autostart():
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return False
+    startup = os.path.join(appdata, "Microsoft", "Windows", "Start Menu",
+                           "Programs", "Startup")
+    if not os.path.isdir(startup):
+        return False
+    _, run = _maxfeed_cmd()
+    vbs = ('Set sh = CreateObject("WScript.Shell")\r\n'
+           'q = Chr(34)\r\n'
+           'sh.CurrentDirectory = "' + paths.app_dir() + '"\r\n'
+           'sh.Run ' + run + ', 0, False\r\n')
+    try:
+        with open(os.path.join(startup, "Clearpour MAX feed.vbs"), "w") as f:
+            f.write(vbs)
+        return True
+    except Exception:
+        return False
+
+
+def remove_maxfeed_autostart():
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return
+    p = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs",
+                     "Startup", "Clearpour MAX feed.vbs")
+    try:
+        if os.path.exists(p):
+            os.remove(p)
+    except Exception:
+        pass
+
+
+def _maxfeed_enabled():
+    try:
+        import json
+        with open(paths.app_path("config.json"), encoding="utf-8-sig") as f:
+            return bool((json.load(f).get("maxApi") or {}).get("enabled"))
+    except Exception:
+        return False
+
+
+def schedule_maxfeed(force=False):
+    """Start the MAX gaming feed now and auto-start it at logon (windowless, no
+    admin). No-op unless maxApi.enabled is true in config.json (so it never runs
+    before you're enrolled). Pass force=True to set it up regardless."""
+    if os.name != "nt":
+        return False, "The MAX feed is a Windows background task (skipped here)."
+    if not force and not _maxfeed_enabled():
+        return False, ("MAX feed not enabled - set maxApi.enabled to true in "
+                       "config.json and enrol first (python -m maxfeed.enrol).")
+    started = _start_maxfeed_now()
+    auto = _install_maxfeed_autostart()
+    if started and auto:
+        return True, ("MAX gaming feed started in the background (no window) and set "
+                      "to start at logon. Use stop-maxfeed.bat to stop it.")
+    if started:
+        return True, ("MAX feed started in the background. (Couldn't set auto-start - "
+                      "run serve-maxfeed.bat after a reboot.)")
+    return False, "Couldn't start the MAX feed - double-click serve-maxfeed.bat to run it."
+
+
 def schedule_daily(time_hhmm="07:30"):
     """Register the daily POS push as a Windows scheduled task. (ok, message)."""
     if os.name != "nt":

@@ -130,6 +130,22 @@ class MaxFeedService:
     def serve(self):
         print(f"MAX feed: {self.venue_name} via {self.host}:{self.stomp_port} "
               f"-> {self.destination}")
+        pidfile = self.app_path("maxfeed.pid")
+        try:
+            with open(pidfile, "w") as f:
+                f.write(str(os.getpid()))
+        except Exception:
+            pidfile = None
+        try:
+            self._serve_loop()
+        finally:
+            if pidfile:
+                try:
+                    os.remove(pidfile)
+                except Exception:
+                    pass
+
+    def _serve_loop(self):
         attempt = 0
         while True:
             client = StompTLSClient(self.host, self.stomp_port, self.client_cert,
