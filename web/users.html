@@ -33,6 +33,9 @@ button:hover{background:var(--copper-d)}
 .vn{color:var(--muted);font-size:12px;margin-top:2px}
 .del{background:none;color:#b23b2e;border:1px solid var(--line);padding:6px 10px;font-size:13px}
 .del:hover{background:#fbeceb}
+.acts{display:flex;gap:8px;flex:none}
+.edit{background:none;color:var(--copper,#b5631f);border:1px solid var(--line);padding:6px 10px;font-size:13px}
+.edit:hover{background:#faece7}
 .err{color:#b23b2e;font-size:13px;min-height:18px;margin-top:8px}
 .hint{color:var(--muted);font-size:12px;margin-top:4px}
 .pdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:middle;flex:none}
@@ -57,7 +60,7 @@ button:hover{background:var(--copper-d)}
   </div>
 
   <div class=card>
-    <h2>Add a user</h2>
+    <h2 id=formTitle>Add a user</h2>
     <form onsubmit="return add(event)">
       <label for=name>Name</label>
       <input id=name placeholder="e.g. Jane Smith">
@@ -73,7 +76,10 @@ button:hover{background:var(--copper-d)}
       <label>Sites this person can access</label>
       <div class=vgrid id=venues></div>
       <div class=hint id=vhint></div>
-      <div style="margin-top:14px"><button type=submit>Add user</button></div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button type=submit id=saveBtn>Add user</button>
+        <button type=button id=cancelBtn onclick="cancelEdit()" style="display:none;background:none;color:var(--muted);border:1px solid var(--line)">Cancel</button>
+      </div>
       <div class=err id=err></div>
     </form>
   </div>
@@ -85,7 +91,7 @@ button:hover{background:var(--copper-d)}
 </div>
 <script>
 const $=s=>document.querySelector(s);
-let me='', myRole='', assignable=[], canCreateOwner=false;
+let me='', myRole='', assignable=[], canCreateOwner=false, users=[], editing=null;
 const esc=s=>(s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function renderVenues(){
@@ -102,10 +108,11 @@ async function load(){
   const r=await fetch('/api/users'); if(!r.ok){ $('#list').textContent='Could not load.'; return; }
   const j=await r.json();
   me=j.me; myRole=j.myRole; assignable=j.assignable||[]; canCreateOwner=!!j.canCreateOwner;
+  users=j.users||[];
   if(canCreateOwner){ $('#roleWrap').style.display='block'; $('#venuesCard').style.display='block'; loadVenues(); }
-  renderVenues();
-  if(!j.users.length){ $('#list').textContent='No users yet.'; return; }
-  $('#list').innerHTML=j.users.map(rowHtml).join('');
+  if(!editing) renderVenues();
+  if(!users.length){ $('#list').textContent='No users yet.'; return; }
+  $('#list').innerHTML=users.map(rowHtml).join('');
 }
 
 function rowHtml(u){
@@ -113,18 +120,47 @@ function rowHtml(u){
   const cls = u.role==='super_admin'?'super':u.role;
   const tag=`<span class="tag ${cls}">${label}</span>`;
   const dot=`<span class="pdot ${u.online?'on':'off'}" title="${u.online?'Online now':'Offline'}"></span>`;
-  const del = u.mobile===me ? '<span class=mo>you</span>'
-    : (u.role==='super_admin' ? '' : `<button class=del onclick="rm('${u.mobile}')">Remove</button>`);
+  let actions='';
+  if(u.mobile===me) actions='<span class=mo>you</span>';
+  else if(u.role!=='super_admin') actions=
+    `<span class=acts><button class=edit onclick="startEdit('${u.mobile}')">Edit</button>`+
+    `<button class=del onclick="rm('${u.mobile}')">Remove</button></span>`;
   return `<div class=row><div><div class=nm>${dot}${esc(u.name)}${tag}</div>`+
          `<div class=mo>${esc(u.mobile)}</div>`+
-         `<div class=vn>${esc(u.venueNames||'')}</div></div>${del}</div>`;
+         `<div class=vn>${esc(u.venueNames||'')}</div></div>${actions}</div>`;
+}
+
+function startEdit(mobile){
+  const u=users.find(x=>x.mobile===mobile); if(!u) return;
+  editing=mobile;
+  $('#formTitle').textContent='Edit user';
+  $('#saveBtn').textContent='Save changes';
+  $('#cancelBtn').style.display='';
+  $('#name').value=u.name||'';
+  $('#mobile').value=u.mobile; $('#mobile').readOnly=true;
+  if(canCreateOwner) $('#role').value = u.role==='owner'?'owner':'manager';
+  renderVenues();
+  const set=new Set(Array.isArray(u.venues)?u.venues:[]);
+  document.querySelectorAll('#venues input').forEach(c=>{ c.checked=set.has(c.value); });
+  $('#err').textContent=''; window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function cancelEdit(){
+  editing=null;
+  $('#formTitle').textContent='Add a user';
+  $('#saveBtn').textContent='Add user';
+  $('#cancelBtn').style.display='none';
+  $('#name').value=''; $('#mobile').value=''; $('#mobile').readOnly=false;
+  if(canCreateOwner) $('#role').value='manager';
+  $('#err').textContent='';
+  renderVenues();
 }
 
 async function refreshList(){
   try{
     const r=await fetch('/api/users'); if(!r.ok) return;
     const j=await r.json();
-    if(j.users && j.users.length) $('#list').innerHTML=j.users.map(rowHtml).join('');
+    if(j.users){ users=j.users; if(users.length) $('#list').innerHTML=users.map(rowHtml).join(''); }
   }catch(_){}
 }
 
@@ -162,9 +198,8 @@ async function add(e){
   const role = canCreateOwner ? $('#role').value : 'manager';
   const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({name:$('#name').value,mobile:$('#mobile').value,role,venues})});
-  if(r.ok){ $('#name').value='';$('#mobile').value='';
-    document.querySelectorAll('#venues input:checked').forEach(c=>c.checked=false); load(); }
-  else { let j={};try{j=await r.json()}catch(_){}; $('#err').textContent=j.detail||'Could not add user.'; }
+  if(r.ok){ cancelEdit(); load(); }
+  else { let j={};try{j=await r.json()}catch(_){}; $('#err').textContent=j.detail||'Could not save user.'; }
   return false;
 }
 async function rm(mobile){
