@@ -179,7 +179,10 @@ class RoublerProvider(BaseProvider):
     def token_file(self):
         tf = self.conf.get("tokenFile", "roubler_token.json")
         if not os.path.isabs(tf):
-            tf = os.path.join(os.path.dirname(os.path.abspath(__file__)), tf)
+            # app dir (next to the .exe when frozen) - NOT __file__, which in the
+            # one-file build is a temp dir wiped on exit, losing the rotated token.
+            import paths
+            tf = paths.app_path(tf)
         return tf
 
     # -- refresh token storage (single-use, so we must persist the rotation) --

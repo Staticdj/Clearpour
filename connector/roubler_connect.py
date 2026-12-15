@@ -30,8 +30,9 @@ except Exception:
     print("This needs the 'requests' package: pip install requests")
     sys.exit(1)
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TOKEN_FILE = os.path.join(HERE, "roubler_token.json")
+import paths
+# Same place rostering.py reads it from: the app dir (next to the .exe when frozen).
+TOKEN_FILE = paths.app_path("roubler_token.json")
 
 
 def domains(env, region):
