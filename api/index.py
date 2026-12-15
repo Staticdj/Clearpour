@@ -826,19 +826,6 @@ def api_venues_list(request: Request):
     return {"venues": out, "canEdit": _is_super(user)}
 
 
-@app.get("/api/admin/migrate-prisma")
-def api_migrate_prisma(request: Request):
-    """TEMPORARY (remove after use): copy old Prisma data into the current DB.
-    Dry run by default; ?run=1 to write. Idempotent; existing rows win."""
-    user = _current_user(request)
-    if not _is_super(user):
-        raise HTTPException(status_code=403, detail="Super-admin only.")
-    if "://" not in STORE:
-        raise HTTPException(status_code=400, detail="Destination is not Postgres.")
-    import migrate_prisma
-    return migrate_prisma.run(STORE, dry=request.query_params.get("run") != "1")
-
-
 @app.post("/api/venues")
 async def api_venues_add(request: Request):
     user = _current_user(request)
