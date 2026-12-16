@@ -136,9 +136,9 @@ def favicon_ico():
 
 @app.get("/")
 def landing():
-    # Public "coming soon" page for now. The real marketing page is index.html;
-    # restore it here when ready. /login (and the dashboard behind it) still work.
-    return FileResponse(os.path.join(WEB, "construction.html"))
+    # Public marketing + pricing page with lead-capture (posts to /api/interest).
+    # /login (and the dashboard behind it) are linked from it.
+    return FileResponse(os.path.join(WEB, "landing.html"))
 
 
 @app.post("/api/interest")

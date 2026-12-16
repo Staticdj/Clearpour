@@ -1,0 +1,148 @@
+<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Clearpour — venue intelligence for pubs &amp; clubs</title>
+<meta name=description content="Clearpour turns your Idealpos and gaming data into a live phone dashboard — bar, food and gaming in one place, with a daily manager's brief.">
+<link rel="icon" href="/favicon.svg">
+<link rel=preconnect href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel=stylesheet>
+<style>
+:root{--ink:#1c1a17;--mut:#6b6459;--line:#e7e1d6;--bg:#faf7f2;--card:#fff;
+--copper:#b5631f;--copper-d:#8f4d17;--teal:#15706b;--teal-bg:#e1f1ee}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+a{color:var(--copper-d)}
+header{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+.brand{display:flex;align-items:center;gap:10px}
+.mark{width:24px;height:24px;flex:none}
+.brand b{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:21px}
+.signin{font-size:14px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:9px;padding:8px 14px}
+.signin:hover{border-color:var(--copper);color:var(--copper-d)}
+.hero{padding:40px 0 26px;max-width:720px}
+h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:40px;line-height:1.12;margin:0 0 14px}
+.hero p{font-size:19px;color:var(--mut);margin:0 0 22px}
+.cta{display:inline-block;background:var(--copper);color:#fff;text-decoration:none;font-weight:600;border-radius:11px;padding:13px 22px}
+.cta:hover{background:var(--copper-d)}
+.cta.ghost{background:none;color:var(--copper-d);border:1px solid var(--line);margin-left:8px}
+h2{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:26px;margin:46px 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.feat h3{margin:0 0 5px;font-size:16px}
+.feat p{margin:0;font-size:14px;color:var(--mut);line-height:1.55}
+.tiers{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.tier{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.tier.pop{border-color:var(--copper)}
+.tier .nm{font-weight:600;font-size:17px}
+.pop-pill{font-size:10.5px;color:#fff;background:var(--copper);border-radius:12px;padding:2px 9px;font-weight:600;float:right}
+.price{font-family:Fraunces,serif;font-size:30px;font-weight:600;margin:9px 0 1px}
+.price span{font-family:Inter;font-size:13px;color:var(--mut);font-weight:500}
+.tier ul{margin:10px 0 0;padding-left:18px}
+.tier li{font-size:13.5px;margin:5px 0;color:#3a362f}
+.note{color:var(--mut);font-size:13px;margin-top:10px}
+.cta-band{background:var(--teal-bg);border:1px solid #bfe0d7;border-radius:16px;padding:26px;margin:48px 0 0;text-align:center}
+.cta-band h2{margin:0 0 6px}
+form{max-width:440px;margin:16px auto 0;text-align:left}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}
+input,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+input:focus,textarea:focus{outline:none;border-color:var(--copper)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{width:100%;margin-top:16px;padding:13px;border:0;border-radius:11px;background:var(--copper);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:var(--copper-d)}
+.msg{text-align:center;font-weight:500;margin-top:12px;min-height:20px}
+.ok{color:var(--teal)}.err{color:#b23b2e}
+footer{color:var(--mut);font-size:13px;text-align:center;padding:40px 0 50px}
+@media(max-width:720px){.grid,.tiers{grid-template-columns:1fr}h1{font-size:32px}.hero p{font-size:17px}.two{grid-template-columns:1fr}}
+</style></head><body>
+<div class=wrap>
+
+<header>
+  <div class=brand>
+    <svg class=mark viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id=g x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="#b5631f"/><stop offset=1 stop-color="#15706b"/></linearGradient></defs><path d="M6 4H18L16.4 20.2A1.6 1.6 0 0 1 14.8 21.6H9.2A1.6 1.6 0 0 1 7.6 20.2Z" fill="url(#g)"/><path d="M6.3 8H17.7" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/></svg>
+    <b>Clearpour</b>
+  </div>
+  <a class=signin href="/login">Staff sign in</a>
+</header>
+
+<section class=hero>
+  <h1>Your whole venue, on your phone.</h1>
+  <p>Clearpour turns your Idealpos and gaming data into one live dashboard — bar, food and gaming together — with a daily manager's brief that tells you what actually needs attention.</p>
+  <a class=cta href="#enquire">Request info</a>
+  <a class="cta ghost" href="#pricing">See pricing</a>
+</section>
+
+<h2>What it does</h2>
+<p class=sub>Built for Idealpos venues with gaming. No new hardware — a small connector reads your existing system.</p>
+<div class=grid>
+  <div class=feat><h3>Live POS</h3><p>Sales, transactions and GP as they happen — with exception flags for voids and refunds, so nothing slips past.</p></div>
+  <div class=feat><h3>Gaming, built in</h3><p>Daily net, turnover and per-machine results alongside your bar and food — the full venue picture in one place.</p></div>
+  <div class=feat><h3>Day brief</h3><p>Pick any date and get a clean Bar / Food / Gaming summary — the numbers that matter, without digging through reports.</p></div>
+  <div class=feat><h3>Manager's brief</h3><p>A plain-English read on the week ahead, factoring in weather, public holidays and the events you add yourself.</p></div>
+  <div class=feat><h3>Phone-first</h3><p>Made for a manager on the floor, not a back-office PC. Sign in with your mobile and a code — nothing to install.</p></div>
+  <div class=feat><h3>Multi-venue</h3><p>Owners see every site; venue managers see only theirs. Add staff in seconds, scoped to the right venues.</p></div>
+</div>
+
+<h2 id=pricing>Pricing</h2>
+<p class=sub>Per venue, per month. Simple, and worth a fraction of what it surfaces.</p>
+<div class=tiers>
+  <div class=tier>
+    <div class=nm>Core</div>
+    <div class=price>$79<span> /venue /mo</span></div>
+    <ul><li>Live sales overview</li><li>Exception flags</li><li>Daily POS brief</li><li>Unlimited users</li></ul>
+  </div>
+  <div class="tier pop">
+    <span class=pop-pill>Most popular</span>
+    <div class=nm>Pro</div>
+    <div class=price>$149<span> /venue /mo</span></div>
+    <ul><li>Everything in Core</li><li>Gaming dashboard</li><li>Bar / Food / Gaming brief</li><li>Weather &amp; events brief</li></ul>
+  </div>
+  <div class=tier>
+    <div class=nm>Group</div>
+    <div class=price>from $119<span> /venue /mo</span></div>
+    <ul><li>Everything in Pro</li><li>Oversight across sites</li><li>Volume pricing</li><li>Priority support</li></ul>
+  </div>
+</div>
+<p class=note>14-day free trial · one-off setup per venue · annual billing saves two months.</p>
+
+<div class=cta-band id=enquire>
+  <h2>See it on your venue</h2>
+  <p class=sub style="margin:0 auto;max-width:460px">Leave your details and we'll be in touch to set up a look at your own numbers.</p>
+  <form onsubmit="return send(event)">
+    <div class=two>
+      <div><label for=name>Your name</label><input id=name placeholder="Jane Smith"></div>
+      <div><label for=venue>Venue</label><input id=venue placeholder="Hotel name"></div>
+    </div>
+    <div class=two>
+      <div><label for=email>Email</label><input id=email type=email placeholder="you@venue.com.au"></div>
+      <div><label for=phone>Mobile</label><input id=phone type=tel placeholder="04xx xxx xxx"></div>
+    </div>
+    <label for=note>Anything else? (optional)</label>
+    <textarea id=note rows=2 placeholder="How many venues, what POS, gaming or not…"></textarea>
+    <button type=submit id=btn>Request info</button>
+    <div class=msg id=msg></div>
+  </form>
+</div>
+
+<footer>Clearpour · venue intelligence for Idealpos + gaming venues · <a href="/login">Staff sign in</a></footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+async function send(e){
+  e.preventDefault();
+  const m=$('#msg'); m.className='msg'; m.textContent='';
+  const email=$('#email').value.trim();
+  if(!$('#name').value.trim()||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){
+    m.className='msg err'; m.textContent='Please enter your name and a valid email.'; return false; }
+  const b=$('#btn'); b.disabled=true; b.textContent='Sending…';
+  try{
+    const r=await fetch('/api/interest',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('#name').value,email,phone:$('#phone').value,venue:$('#venue').value,note:$('#note').value})});
+    if(r.ok){ m.className='msg ok'; m.textContent='Thanks — we\'ll be in touch shortly.';
+      e.target.reset(); }
+    else { let j={};try{j=await r.json()}catch(_){}; m.className='msg err'; m.textContent=(j&&j.detail)||'Something went wrong. Try again.'; }
+  }catch(_){ m.className='msg err'; m.textContent='Something went wrong. Try again.'; }
+  b.disabled=false; b.textContent='Request info';
+  return false;
+}
+</script>
+</body></html>
