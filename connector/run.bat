@@ -1,6 +1,17 @@
 @echo off
 cd /d "%~dp0"
 if not exist .venv (
+  python --version >nul 2>&1
+  if errorlevel 1 (
+    echo.
+    echo Python is not installed yet.
+    echo Please install Python from https://www.python.org/downloads/
+    echo IMPORTANT: on the first screen, tick "Add python.exe to PATH".
+    echo Then double-click run.bat again.
+    echo.
+    pause
+    exit /b 1
+  )
   echo First run: creating a Python environment and installing packages...
   python -m venv .venv
   call .venv\Scripts\activate.bat
