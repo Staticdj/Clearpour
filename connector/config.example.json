@@ -83,7 +83,7 @@
     }
   },
   "rostering": {
-    "_comment": "provider = none | roubler | tanda. Read-only roster reads only, to compare planned staffing against forecast demand in the Manager's Brief. Golden Crown uses Roubler. Run roubler_connect.py once to create roubler_token.json, then set provider to 'roubler'.",
+    "_comment": "provider = none | roubler | tanda. Read-only roster reads only, to compare planned staffing against forecast demand in the Manager's Brief. Golden Crown uses Roubler. Double-click roubler-connect.bat once to create roubler_token.json, then set provider to 'roubler'.",
     "provider": "none",
     "roubler": {
       "clientId": "",

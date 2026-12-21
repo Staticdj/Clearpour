@@ -98,7 +98,7 @@ once by a human approving access:
 1. Ask Roubler to register an API app for you — you'll get a `client_id`,
    `client_secret`, and your callback URL registered (default
    `http://localhost/callback`).
-2. Run `python roubler_connect.py`, open the URL it prints, log in as a Roubler
+2. Double-click **`roubler-connect.bat`** (or run `python roubler_connect.py`), open the URL it prints, log in as a Roubler
    admin and approve. Paste back the `code` from the redirect. It saves a refresh
    token to `roubler_token.json` and prints your company ID(s).
 3. In `config.json` → `rostering`: set `provider` to `"roubler"`, fill in
