@@ -7,7 +7,9 @@ phones. The connector **auto-discovers the sites** — no per-venue setup.
 
 ## 1. Prerequisites
 - Windows PC at head office with network access to the Idealpos SQL Server.
-- **Python 3.10+** (python.org → tick "Add Python to PATH" during install).
+- **Python 3.10+**. `setup.bat` and `run.bat` offer to download and install it
+  (per-user, no admin) if it's missing. To install it yourself: python.org →
+  tick "Add Python to PATH" during install.
 - **Microsoft ODBC Driver 17 for SQL Server** (free from Microsoft).
 
 ## 2. Set up

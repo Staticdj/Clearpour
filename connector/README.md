@@ -126,7 +126,8 @@ to the internet directly.
 ---
 
 ## What you need on the head-office PC
-- **Python 3.10+** (tick "Add Python to PATH" when installing).
+- **Python 3.10+**. `run.bat` offers to download and install it (per-user, no
+  admin) if it's missing. To install it yourself, tick "Add Python to PATH".
 - **Microsoft ODBC Driver for SQL Server** (17 or 18). Most PCs with SQL tools
   already have it; otherwise search "Download ODBC Driver for SQL Server" on
   microsoft.com. Set the exact name in `config.json` (`db.driver`).
