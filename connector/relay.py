@@ -30,13 +30,19 @@ import pos
 import logic
 from db import Db
 
-# Adaptive polling: when the dashboard is in use (a poll returns a job) we poll
-# fast for a short window so managers get snappy answers; when idle we back right
-# off. Idle polling is what consumes the cloud database's operation quota, so the
-# idle interval is deliberately long.
-POLL_ACTIVE = 2.5       # while recently serving jobs
-POLL_IDLE = 25.0        # when nothing has come through for a while
+# Adaptive polling. Fast while the dashboard is in use: the cloud says "hot"
+# while a dashboard page is open, and we stay fast for a short window after
+# serving a job. When idle we back off - idle polling is what costs cloud
+# operations - but less during trading hours, so the first page load of the
+# day isn't stuck waiting out a long idle interval.
+POLL_ACTIVE = 2.5       # a dashboard is open, or we recently served jobs
+POLL_IDLE_DAY = 8.0     # idle, during trading hours
+POLL_IDLE_NIGHT = 25.0  # idle, overnight
+DAY_HOURS = (7, 24)     # trading hours on this PC's clock: 7am to midnight
 ACTIVE_WINDOW = 45.0    # stay in fast mode this long after the last job
+# Answer what the manager is looking at first; the bell count and the venue
+# list refresh can wait behind it.
+JOB_ORDER = {"overview": 0, "ask": 0, "brief": 1, "flags": 2, "venues": 3}
 ERR_BACKOFF = 15.0
 DEFAULT_THR = {"VoidSale": 50, "Refund": 50, "ItemVoid": 250, "Discount": 250,
                "NoSale": 30, "OutlierX": 2.5, "MinSales": 200}
@@ -65,6 +71,18 @@ def _http(url, token, payload=None, timeout=60):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         body = r.read().decode("utf-8", "replace")
         return r.status, json.loads(body) if body else {}
+
+
+def poll_delay(hot, since_job, hour):
+    """Seconds to wait before the next poll when the last one had no jobs."""
+    if hot or since_job < ACTIVE_WINDOW:
+        return POLL_ACTIVE
+    return POLL_IDLE_DAY if DAY_HOURS[0] <= hour < DAY_HOURS[1] else POLL_IDLE_NIGHT
+
+
+def order_jobs(jobs):
+    """Most-wanted first; otherwise keep the order they were queued in."""
+    return sorted(jobs, key=lambda j: JOB_ORDER.get(j.get("kind"), 1))
 
 
 def run_job(ctx, kind, params):
@@ -139,12 +157,12 @@ def serve(argv=None):
                 continue
             jobs = data.get("jobs", []) if isinstance(data, dict) else []
             if not jobs:
-                # Fast only if we served something in the last ACTIVE_WINDOW secs.
-                fast = (time.time() - last_job) < ACTIVE_WINDOW
-                time.sleep(POLL_ACTIVE if fast else POLL_IDLE)
+                hot = bool(isinstance(data, dict) and data.get("hot"))
+                time.sleep(poll_delay(hot, time.time() - last_job,
+                                      time.localtime().tm_hour))
                 continue
             last_job = time.time()
-            for j in jobs:
+            for j in order_jobs(jobs):
                 jid, kind = j.get("id"), j.get("kind")
                 try:
                     result = run_job(ctx, kind, j.get("params") or {})

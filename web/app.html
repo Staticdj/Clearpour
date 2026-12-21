@@ -74,6 +74,8 @@ nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px
 nav button{flex:1;background:none;border:0;padding:10px 0;color:var(--mut);font-size:12px}
 nav button.on{color:var(--blue);font-weight:600}
 .loading{color:var(--mut);text-align:center;padding:24px}
+.stale{color:var(--mut);font-size:12px;margin:0 0 10px;display:flex;align-items:center;gap:6px}
+.stale.err{color:#B45309}
 .vpop{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20}
 .vpop .inner{background:#fff;width:100%;max-height:70vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
 .vpop label{display:flex;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
@@ -151,19 +153,51 @@ async function relay(kind, arg){
   else { r=await api('/api/live/'+kind+(arg?('?'+arg):'')); }
   const j=await r.json();
   if(!r.ok) throw new Error(j.detail||'Request failed');
+  if(j.cached){ setOffline(j.online===false); return j.result; }   // answered from the cloud's recent copy
   if(j.jobId===undefined) return j;
   setOffline(j.online===false);
   const start=Date.now();
-  // The connector checks for work every 25s when idle and answers jobs one at
-  // a time, so allow time for that plus the query itself.
+  // The connector polls fast while this page is open (8-25s when idle) and
+  // answers jobs one at a time, so allow time for that plus the query itself.
+  // Check often at first (a fast answer shows sooner), then ease off.
   while(Date.now()-start < 60000){
-    await sleep(1300);
+    await sleep(Date.now()-start < 10000 ? 600 : 1300);
     const rr=await (await api('/api/live/result/'+j.jobId)).json();
     if(rr.status==='done') return rr.result;
     if(rr.status==='error') throw new Error(rr.error||'The connector reported an error.');
     if(rr.online===false) setOffline(true);
   }
   throw new Error('The on-site connector didn’t respond. Make sure Clearpour is running on the venue PC.');
+}
+/* ---- last figures this browser saw, shown instantly while fresh ones load ----
+   Keyed per user, so someone else signing in on this browser never sees them;
+   cleared on sign-out. Capped so it can't grow without limit. */
+let UKEY='';
+const LAST_PREFIX='cp:last:', LAST_MAX=20;
+function lastKey(kind,arg){ return LAST_PREFIX+UKEY+':'+kind+':'+arg; }
+function lastGet(kind,arg){
+  if(!UKEY) return null;
+  try{ const v=JSON.parse(localStorage.getItem(lastKey(kind,arg))||'null'); return v&&v.d?v:null; }catch(e){ return null; }
+}
+function lastPut(kind,arg,d){
+  if(!UKEY||!d||d.detail) return;
+  try{
+    localStorage.setItem(lastKey(kind,arg),JSON.stringify({t:Date.now(),d:d}));
+    const ks=[]; for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k&&k.indexOf(LAST_PREFIX)===0) ks.push(k);}
+    if(ks.length>LAST_MAX){
+      ks.map(k=>{let t=0;try{t=JSON.parse(localStorage.getItem(k)).t||0;}catch(e){} return [t,k];})
+        .sort((a,b)=>a[0]-b[0]).slice(0,ks.length-LAST_MAX).forEach(x=>localStorage.removeItem(x[1]));
+    }
+  }catch(e){}
+}
+function lastClear(){
+  try{ const ks=[]; for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k&&k.indexOf(LAST_PREFIX)===0) ks.push(k);} ks.forEach(k=>localStorage.removeItem(k)); }catch(e){}
+}
+function userKey(s){ let h=5381; s=String(s||''); for(let i=0;i<s.length;i++) h=((h*33)^s.charCodeAt(i))>>>0; return h.toString(36); }
+function ago(t){ const m=Math.round((Date.now()-t)/60000); return m<1?'just now':m<60?m+' min ago':new Date(t).toLocaleString('en-AU',{weekday:'short',hour:'numeric',minute:'2-digit'}); }
+function staleNote(t,err){
+  return err ? '<div class="stale err">Couldn\'t update: '+esc(err)+' Showing figures from '+esc(ago(t))+'.</div>'
+             : '<div class="stale">Updating… showing figures from '+esc(ago(t))+'.</div>';
 }
 function setOffline(off){ $('#offline').classList.toggle('hide', !off); }
 
@@ -202,14 +236,16 @@ async function init(){
   let me;
   try{ me=await (await api('/api/live/me')).json(); }catch(e){ location.href='/login'; return; }
   if(!me.user){ location.href='/login'; return; }
+  UKEY=userKey(me.mobile||me.user);
   $('#biz').textContent=me.business||'Clearpour'; $('#who').textContent=me.user;
   if(me.canManageUsers) $('#usersLink').classList.remove('hide');
   if(me.isSuper) $('#leadsLink').classList.remove('hide');
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
   setOffline(!me.connectorOnline); showConnectors(me);
-  updatePeriodLine();
+  // What the manager is looking at first; the venue list and bell count after.
+  reload();
   loadVenues();
-  fetchFlags().catch(()=>{}); reload();
+  if(TAB!=='flags') fetchFlags().catch(()=>{});
   setInterval(pingStatus, 20000);
 }
 /* Venue list: retried until it arrives, instead of failing once and leaving
@@ -241,7 +277,7 @@ function showConnectors(me){
               :' Let your Clearpour admin know.');
   el.classList.remove('hide');
 }
-function logout(){ location.href='/logout'; }
+function logout(){ lastClear(); location.href='/logout'; }
 
 function go(tab){
   TAB=tab;
@@ -269,8 +305,9 @@ async function fetchFlags(force){
   // must not land in the cache (or badge) for the current one.
   const c={key:key,data:null,pending:null};
   FLAGCACHE=c;
+  if(!c.data){ const prev=lastGet('flags',key); if(prev&&FLAGCACHE===c) setBadge(prev.d); }
   c.pending=relay('flags',key).then(d=>{
-    c.data=d; c.pending=null;
+    c.data=d; c.pending=null; lastPut('flags',key,d);
     if(FLAGCACHE===c) setBadge(d);
     return d;
   },e=>{ c.pending=null; throw e; });   // a failure isn't cached; the next call retries
@@ -349,11 +386,21 @@ async function delEvent(id){
 /* ---------- Overview ---------- */
 async function loadOverview(){
   const my=++SEQ.overview;
-  const el=$('#view-overview'); el.innerHTML='<div class="loading">Loading…</div>';
+  const el=$('#view-overview'), key=qs(), prev=lastGet('overview',key);
+  el.innerHTML = prev ? staleNote(prev.t)+overviewHtml(prev.d) : '<div class="loading">Loading…</div>';
   try{
-    const d=await relay('overview',qs());
+    const d=await relay('overview',key);
     if(my!==SEQ.overview) return;   // venue/period changed while loading
     if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
+    el.innerHTML=overviewHtml(d);
+    lastPut('overview',key,d);
+  }catch(e){
+    if(my!==SEQ.overview) return;
+    el.innerHTML = prev ? staleNote(prev.t,e.message||String(e))+overviewHtml(prev.d)
+                        : '<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';
+  }
+}
+function overviewHtml(d){
     let h='';
     const maxv=Math.max(1,...(d.venues||[]).map(v=>v.sales));
     const maxh=Math.max(1,...(d.hours||[]).map(x=>x.sales));
@@ -393,20 +440,28 @@ async function loadOverview(){
       h+=card('Staff watch list','Voids, refunds and no-sales by clerk',
         tbl(['Clerk',...keys,'Amount'],d.watch.map(w=>[w.clerk,...keys.map(k=>fmt(w[k]||0,0)),money(w.amount)])));
     }
-    el.innerHTML=h;
-  }catch(e){if(my===SEQ.overview)el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+    return h;
 }
 
 /* ---------- Flags (reached via the notification bell only) ---------- */
+const FLAGBACK='<button class="ex" onclick="go(\'overview\')">← Back to dashboard</button>';
 async function loadFlags(){
   const my=++SEQ.flags;
-  const el=$('#view-flags'); el.innerHTML='<div class="loading">Checking…</div>';
+  const el=$('#view-flags'), key=qs(), prev=lastGet('flags',key);
+  el.innerHTML = prev ? FLAGBACK+staleNote(prev.t)+flagsHtml(prev.d) : '<div class="loading">Checking…</div>';
   try{
     const d=await fetchFlags();
     if(my!==SEQ.flags) return;
-    const back='<button class="ex" onclick="go(\'overview\')">← Back to dashboard</button>';
-    if(d.detail){el.innerHTML=back+'<div class="card">'+esc(d.detail)+'</div>';return;}
-    let h=back+'<div class="card summary">';
+    if(d.detail){el.innerHTML=FLAGBACK+'<div class="card">'+esc(d.detail)+'</div>';return;}
+    el.innerHTML=FLAGBACK+flagsHtml(d);
+  }catch(e){
+    if(my!==SEQ.flags) return;
+    el.innerHTML = prev ? FLAGBACK+staleNote(prev.t,e.message||String(e))+flagsHtml(prev.d)
+                        : '<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';
+  }
+}
+function flagsHtml(d){
+    let h='<div class="card summary">';
     if(!d.rows.length){h+=`${esc(d.period)} — nothing flagged. Checked ${d.clerks} clerk(s) against the limits and their peers.`;}
     else{h+=`${esc(d.period)} — <b>${d.flagged} clerk(s) flagged</b> (${d.high} higher priority), out of ${d.clerks} checked. These are prompts to look, not proof.`;}
     h+='</div>';
@@ -416,8 +471,7 @@ async function loadFlags(){
       <div class="why">${esc(r.why)}</div>
       <div class="mini"><span>Sales ${money(r.sales)}</span><span>Void sales ${money(r.voidSales)}</span><span>Item voids ${money(r.itemVoids)}</span><span>Refunds ${money(r.refunds)}</span><span>Discounts ${money(r.discounts)}</span><span>No-sales ${r.noSales}</span></div>
     </div>`).join('');
-    el.innerHTML=h;
-  }catch(e){if(my===SEQ.flags)el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+    return h;
 }
 
 /* ---------- Ask ---------- */
@@ -459,7 +513,7 @@ function drawVenues(){
   $('#vlist').innerHTML=VENUES.map((v,i)=>`<label><input type="checkbox" ${SELV.length===0||SELV.includes(v)?'checked':''} value="${esc(v)}"> ${esc(v)}</label>`).join('')||(VLOADING?'<div style="color:var(--mut)">Loading venues…</div>':'<div style="color:var(--mut)">No venue list available.</div>');
 }
 function closeVenues(){$('#vpop').classList.add('hide');}
-function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; fetchFlags().catch(()=>{}); reload(); }
+function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; reload(); if(TAB!=='flags') fetchFlags().catch(()=>{}); }
 function applyVenues(){
   const chk=[...document.querySelectorAll('#vlist input:checked')].map(c=>c.value);
   SELV=(chk.length===VENUES.length)?[]:chk;

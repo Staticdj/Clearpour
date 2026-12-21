@@ -19,6 +19,10 @@ Keys:
   cp:relay:hosts       hash  connector id -> JSON {name, ip, updated} - who is polling
   cp:relay:q           list of pending job ids (LPUSH in, RPOP out = FIFO)
   cp:relay:job:<id>    JSON job record, TTL'd so nothing lingers
+  cp:relay:viewing     set while a dashboard is open (TTL'd), so the connector
+                       polls fast instead of idling
+  cp:cache:<hash>      a finished overview/flags answer, reused for identical
+                       requests for a short while (TTL'd)
 """
 import json
 import os
@@ -33,6 +37,9 @@ Q_KEY = "cp:relay:q"
 JOB_PREFIX = "cp:relay:job:"
 JOB_TTL = 900        # seconds a pending job lives before it's abandoned
 RESULT_TTL = 300     # seconds a finished result waits for the dashboard to fetch
+VIEW_KEY = "cp:relay:viewing"
+VIEW_TTL = 60        # a dashboard pings every 20s, so this outlives a couple of missed pings
+CACHE_PREFIX = "cp:cache:"
 
 
 def _creds():
@@ -80,7 +87,10 @@ def _jobkey(jid):
 # --------------------------------------------------------------- heartbeat ----
 def heartbeat(path, caps_json, host=None):
     """host: {"id", "name", "ip"} for the polling connector, so the dashboard
-    can tell when more than one connector is answering (they share a token)."""
+    can tell when more than one connector is answering (they share a token).
+
+    Returns True when a dashboard is open right now (see mark_viewing), so the
+    connector knows to keep polling fast. Read in the same round-trip."""
     now = int(time.time())
     hinfo = None
     if host and host.get("id"):
@@ -93,14 +103,55 @@ def heartbeat(path, caps_json, host=None):
                 store.relay_host_seen(path, host["id"], hinfo)
             except Exception:
                 pass
-        return
+        try:
+            v = store.state_get(path, "viewing")
+            return bool(v) and now - int(v) < VIEW_TTL
+        except Exception:
+            return False
     cmds = [["SET", HB_KEY, json.dumps({"v": caps_json, "updated": now})]]
     if hinfo:
         cmds.append(["HSET", HOSTS_KEY, host["id"], hinfo])
+    cmds.append(["EXISTS", VIEW_KEY])
     try:
-        _pipe(cmds)
+        out = _pipe(cmds) or []
+        return bool((out[-1] or {}).get("result"))
     except Exception:
-        pass        # best-effort: a missed heartbeat just blips "offline"
+        return False   # best-effort: a missed heartbeat just blips "offline"
+
+
+def mark_viewing(path):
+    """A dashboard is open: tell the connector (via its next poll) to poll fast."""
+    if not using_redis():
+        try:
+            store.state_set(path, "viewing", str(int(time.time())))
+        except Exception:
+            pass
+        return
+    try:
+        _cmd("SET", VIEW_KEY, "1", "EX", VIEW_TTL)
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------ answer cache ----
+# Only with Redis: in the Postgres fallback a cache would cost more database
+# operations than it saves.
+def cache_get(path, key):
+    if not using_redis():
+        return None
+    try:
+        return _cmd("GET", CACHE_PREFIX + key)
+    except Exception:
+        return None
+
+
+def cache_set(path, key, value_json, ttl):
+    if not using_redis():
+        return
+    try:
+        _cmd("SET", CACHE_PREFIX + key, value_json, "EX", int(ttl))
+    except Exception:
+        pass
 
 
 def hosts(path, fresh_secs):
@@ -198,8 +249,11 @@ def claim(path, limit=10):
 
 
 def result(path, jid, result=None, error=None):
+    """Store a job's answer. Returns the job record ({kind, params, ...}) when
+    it's known, so the caller can cache the answer; None otherwise."""
     if not using_redis():
-        return store.relay_result(path, jid, result=result, error=error)
+        store.relay_result(path, jid, result=result, error=error)
+        return None
     try:
         cur = _cmd("GET", _jobkey(jid))
         d = json.loads(cur) if cur else {"id": jid}
@@ -216,6 +270,7 @@ def result(path, jid, result=None, error=None):
         _cmd("SET", _jobkey(jid), json.dumps(d), "EX", RESULT_TTL)
     except Exception:
         pass
+    return d
 
 
 def get(path, jid):

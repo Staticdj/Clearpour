@@ -1028,14 +1028,16 @@ def relay_poll(request: Request):
     (+ capabilities) and claims any pending jobs to run."""
     _check_ingest_token(request)
     caps = {"askEnabled": request.query_params.get("askEnabled") in ("1", "true", "yes")}
-    relaybus.heartbeat(STORE, json.dumps(caps), host=_poll_host(request))
+    hot = relaybus.heartbeat(STORE, json.dumps(caps), host=_poll_host(request))
     # Old jobs are tiny and harmless; sweeping them on every poll is a wasted DB
     # operation. Clean up roughly 1 poll in 40 - plenty to keep the table small.
     if random.random() < 0.025:
         relaybus.cleanup(STORE)
     jobs = relaybus.claim(STORE, limit=10)
+    # hot: a dashboard is open, so the connector should keep polling fast
     return {"jobs": [{"id": j["id"], "kind": j["kind"],
-                      "params": json.loads(j["params"] or "{}")} for j in jobs]}
+                      "params": json.loads(j["params"] or "{}")} for j in jobs],
+            "hot": bool(hot)}
 
 
 @app.post("/api/relay/result")
@@ -1049,7 +1051,7 @@ async def relay_result(request: Request):
     if not jid:
         raise HTTPException(status_code=400, detail="Missing job id.")
     if body.get("error") is not None:
-        relaybus.result(STORE, jid, error=body.get("error"))
+        relaybus.result(STORE, jid, error=body.get("error"))   # failures are never cached
     else:
         res = body.get("result")
         if (isinstance(res, dict) and set(res) == {"venues"}
@@ -1057,7 +1059,16 @@ async def relay_result(request: Request):
             # non-trading sites (head office) never reach the venue picker
             res = {"venues": [s for s in res["venues"]
                               if not (isinstance(s, str) and venuelib.is_hidden(s))]}
-        relaybus.result(STORE, jid, result=json.dumps(res))
+        job = relaybus.result(STORE, jid, result=json.dumps(res))
+        # Keep overview/flags answers for a while so a repeat of the same
+        # request (another manager, a refresh) is answered without the relay.
+        if job and job.get("kind") in CACHEABLE:
+            try:
+                params = json.loads(job.get("params") or "{}")
+                relaybus.cache_set(STORE, _cache_key(job["kind"], params),
+                                   json.dumps(res), _cache_ttl(params))
+            except Exception:
+                pass
         # A 'venues' job result is the connector's Idealpos site list: remember it
         # so scoped users' venue filters resolve without a stored POS push.
         if (isinstance(res, dict) and set(res) == {"venues"}
@@ -1072,10 +1083,40 @@ async def relay_result(request: Request):
 
 
 # ---- dashboard side (session auth) ----
-def _enqueue(kind, params):
+# Answers that are safe to reuse for identical requests. Params are already
+# scoped to the user's venues, so identical params mean identical data.
+CACHEABLE = {"overview", "flags"}
+LIVE_PERIODS = {"Today", "This week", "This month"}   # still changing
+CACHE_TTL_LIVE = 60
+CACHE_TTL_PAST = 900
+
+
+def _cache_key(kind, params):
+    raw = kind + "|" + json.dumps(params, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _cache_ttl(params):
+    return CACHE_TTL_LIVE if params.get("period") in LIVE_PERIODS else CACHE_TTL_PAST
+
+
+def _enqueue(kind, params, fresh=False):
+    relaybus.mark_viewing(STORE)        # someone is waiting: connector, poll fast
+    if kind in CACHEABLE and not fresh:
+        hit = relaybus.cache_get(STORE, _cache_key(kind, params))
+        if hit:
+            try:
+                return {"cached": True, "result": json.loads(hit),
+                        "online": _connector_online()}
+            except Exception:
+                pass
     jid = secrets.token_hex(8)
     relaybus.enqueue(STORE, jid, kind, json.dumps(params))
     return {"jobId": jid, "online": _connector_online()}
+
+
+def _fresh(request: Request):
+    return request.query_params.get("fresh") in ("1", "true")
 
 
 def _live_params(request: Request):
@@ -1108,6 +1149,9 @@ def live_me(request: Request):
         store.user_touch(STORE, user["mobile"])   # mark online on dashboard load
     except Exception:
         pass
+    # The page calls this on load and every 20s while open: keep the connector
+    # in fast polling so the next click doesn't wait out its idle interval.
+    relaybus.mark_viewing(STORE)
     caps = _connector_caps()
     allowed = _allowed_canon(user)
     conns = _connectors_online()
@@ -1152,7 +1196,8 @@ def live_overview(request: Request):
     user = _current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    return _enqueue("overview", _scope_live_params(user, _live_params(request)))
+    return _enqueue("overview", _scope_live_params(user, _live_params(request)),
+                    fresh=_fresh(request))
 
 
 @app.get("/api/live/flags")
@@ -1160,7 +1205,8 @@ def live_flags(request: Request):
     user = _current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Sign in required.")
-    return _enqueue("flags", _scope_live_params(user, _live_params(request)))
+    return _enqueue("flags", _scope_live_params(user, _live_params(request)),
+                    fresh=_fresh(request))
 
 
 @app.get("/api/live/brief")
