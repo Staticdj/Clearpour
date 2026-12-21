@@ -1103,7 +1103,15 @@ def live_venues(request: Request):
         raise HTTPException(status_code=401, detail="Sign in required.")
     allowed = _allowed_canon(user)
     if allowed is None:
-        return _enqueue("venues", {})       # super_admin: live full list
+        # super_admin: the full live list. Answer at once from the connector's
+        # last-reported site list (saved by relay_result) and queue a refresh;
+        # waiting on the relay alone can outlast the page's timeout when the
+        # connector is in its slow idle poll.
+        job = _enqueue("venues", {})
+        cached = _connector_site_names()
+        if cached:
+            return {"direct": True, "venues": cached, "online": job["online"]}
+        return job
     # scoped user: return only their venues (POS names the connector uses)
     names = sorted(_canon_to_pos_names(allowed))
     return {"direct": True, "venues": names}

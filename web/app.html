@@ -134,6 +134,9 @@ nav button.on{color:var(--blue);font-weight:600}
 <script>
 let TAB='overview', VENUES=[], SELV=[], ASKED=false, ALERTS=0;
 let FLAGCACHE={key:null,data:null,pending:null};
+/* Each view numbers its requests; an answer that isn't for the latest request
+   (e.g. the venue was changed while it loaded) is ignored, not drawn. */
+const SEQ={overview:0,brief:0,flags:0};
 const $=s=>document.querySelector(s);
 const api=(u,o={})=>fetch(u,Object.assign({credentials:'same-origin',headers:{'Content-Type':'application/json'}},o));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -150,7 +153,9 @@ async function relay(kind, arg){
   if(j.jobId===undefined) return j;
   setOffline(j.online===false);
   const start=Date.now();
-  while(Date.now()-start < 32000){
+  // The connector checks for work every 25s when idle and answers jobs one at
+  // a time, so allow time for that plus the query itself.
+  while(Date.now()-start < 60000){
     await sleep(1300);
     const rr=await (await api('/api/live/result/'+j.jobId)).json();
     if(rr.status==='done') return rr.result;
@@ -202,9 +207,26 @@ async function init(){
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
   setOffline(!me.connectorOnline);
   updatePeriodLine();
-  try{const v=await relay('venues'); VENUES=v.venues||[];}catch(e){}
-  fetchFlags(); reload();
+  loadVenues();
+  fetchFlags().catch(()=>{}); reload();
   setInterval(pingStatus, 20000);
+}
+/* Venue list: retried until it arrives, instead of failing once and leaving
+   the picker empty until the page is reloaded. */
+let VLOADING=null, VTRIES=0;
+function loadVenues(){
+  if(VLOADING) return VLOADING;
+  VLOADING=relay('venues').then(v=>{
+    const list=(v&&v.venues)||[];
+    if(list.length) VENUES=list;
+    if(!list.length) throw new Error('empty venue list');
+  }).catch(()=>{
+    if(++VTRIES<5) setTimeout(loadVenues, 5000*VTRIES);
+  }).finally(()=>{
+    VLOADING=null;
+    if(!$('#vpop').classList.contains('hide')) openVenues();  // refresh an open picker
+  });
+  return VLOADING;
 }
 async function pingStatus(){ try{const me=await (await api('/api/live/me')).json(); setOffline(!me.connectorOnline);}catch(e){} }
 function logout(){ location.href='/logout'; }
@@ -231,19 +253,28 @@ async function fetchFlags(force){
   const key=qs();
   if(!force&&FLAGCACHE.key===key&&FLAGCACHE.data)return FLAGCACHE.data;
   if(FLAGCACHE.key===key&&FLAGCACHE.pending)return FLAGCACHE.pending;
-  FLAGCACHE={key:key,data:null,pending:
-    relay('flags',key).then(d=>{FLAGCACHE.data=d;FLAGCACHE.pending=null;setBadge(d);return d;})};
-  return FLAGCACHE.pending;
+  // Bind the result to THIS cache entry: a late answer for an older filter
+  // must not land in the cache (or badge) for the current one.
+  const c={key:key,data:null,pending:null};
+  FLAGCACHE=c;
+  c.pending=relay('flags',key).then(d=>{
+    c.data=d; c.pending=null;
+    if(FLAGCACHE===c) setBadge(d);
+    return d;
+  },e=>{ c.pending=null; throw e; });   // a failure isn't cached; the next call retries
+  return c.pending;
 }
-function reload(){ updatePeriodLine(); if(TAB==='overview')loadOverview(); else if(TAB==='flags')loadFlags(); else if(TAB==='brief')loadBrief(); else fetchFlags(); }
+function reload(){ updatePeriodLine(); if(TAB==='overview')loadOverview(); else if(TAB==='flags')loadFlags(); else if(TAB==='brief')loadBrief(); else fetchFlags().catch(()=>{}); }
 
 /* ---------- Manager's Brief ---------- */
 async function loadBrief(){
+  const my=++SEQ.brief;
   const el=$('#view-brief'); el.innerHTML='<div class="loading">Building your brief…</div>';
   try{
     let ev={events:[],venues:[]};
     try{ const er=await fetch('/api/events'); if(er.ok) ev=await er.json(); }catch(_){}
     const d=await relay('brief',qs());
+    if(my!==SEQ.brief) return;      // venue/period changed while building
     if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
     let h='<div style="margin-bottom:10px"><button onclick="loadBrief()" style="background:none;border:1px solid var(--line);color:var(--mut);border-radius:9px;padding:7px 12px;font:inherit;cursor:pointer">&#8635; Regenerate brief</button></div>';
     h+=card("Manager's brief", esc(d.period)+(d.source==='ai'?'':' · auto summary'),
@@ -263,7 +294,7 @@ async function loadBrief(){
     }
     h+=eventsCardHtml(ev);
     el.innerHTML=h;
-  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+  }catch(e){if(my===SEQ.brief)el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
 }
 
 function eventsCardHtml(ev){
@@ -305,9 +336,11 @@ async function delEvent(id){
 
 /* ---------- Overview ---------- */
 async function loadOverview(){
+  const my=++SEQ.overview;
   const el=$('#view-overview'); el.innerHTML='<div class="loading">Loading…</div>';
   try{
     const d=await relay('overview',qs());
+    if(my!==SEQ.overview) return;   // venue/period changed while loading
     if(d.detail){el.innerHTML='<div class="card">'+esc(d.detail)+'</div>';return;}
     let h='';
     const maxv=Math.max(1,...(d.venues||[]).map(v=>v.sales));
@@ -349,14 +382,16 @@ async function loadOverview(){
         tbl(['Clerk',...keys,'Amount'],d.watch.map(w=>[w.clerk,...keys.map(k=>fmt(w[k]||0,0)),money(w.amount)])));
     }
     el.innerHTML=h;
-  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+  }catch(e){if(my===SEQ.overview)el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
 }
 
 /* ---------- Flags (reached via the notification bell only) ---------- */
 async function loadFlags(){
+  const my=++SEQ.flags;
   const el=$('#view-flags'); el.innerHTML='<div class="loading">Checking…</div>';
   try{
     const d=await fetchFlags();
+    if(my!==SEQ.flags) return;
     const back='<button class="ex" onclick="go(\'overview\')">← Back to dashboard</button>';
     if(d.detail){el.innerHTML=back+'<div class="card">'+esc(d.detail)+'</div>';return;}
     let h=back+'<div class="card summary">';
@@ -370,7 +405,7 @@ async function loadFlags(){
       <div class="mini"><span>Sales ${money(r.sales)}</span><span>Void sales ${money(r.voidSales)}</span><span>Item voids ${money(r.itemVoids)}</span><span>Refunds ${money(r.refunds)}</span><span>Discounts ${money(r.discounts)}</span><span>No-sales ${r.noSales}</span></div>
     </div>`).join('');
     el.innerHTML=h;
-  }catch(e){el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
+  }catch(e){if(my===SEQ.flags)el.innerHTML='<div class="card">Couldn\'t load: '+esc(e.message||e)+'</div>';}
 }
 
 /* ---------- Ask ---------- */
@@ -404,11 +439,12 @@ async function sendAsk(){
 
 /* ---------- venue filter ---------- */
 function openVenues(){
+  if(!VENUES.length) loadVenues();
   $('#vlist').innerHTML=VENUES.map((v,i)=>`<label><input type="checkbox" ${SELV.length===0||SELV.includes(v)?'checked':''} value="${esc(v)}"> ${esc(v)}</label>`).join('')||'<div style="color:var(--mut)">No venue list available.</div>';
   $('#vpop').classList.remove('hide');
 }
 function closeVenues(){$('#vpop').classList.add('hide');}
-function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; fetchFlags(); reload(); }
+function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; fetchFlags().catch(()=>{}); reload(); }
 function applyVenues(){
   const chk=[...document.querySelectorAll('#vlist input:checked')].map(c=>c.value);
   SELV=(chk.length===VENUES.length)?[]:chk;
