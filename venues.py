@@ -20,6 +20,10 @@ CANONICAL = {
     "royal-hotel":     ("The Royal Hotel", ["royal-hotel", "the-royal-hotel", "pizza-royale"]),
 }
 
+# Sites that exist in the POS but aren't trading venues (e.g. head office): kept
+# out of every venue list the dashboard shows. Canonical slugs.
+HIDDEN = {"golden-crown-hotels"}
+
 _ALIAS = {}
 for _canon, (_name, _aliases) in CANONICAL.items():
     for a in _aliases:
@@ -29,6 +33,11 @@ for _canon, (_name, _aliases) in CANONICAL.items():
 def slugify(name):
     s = re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower())
     return s.strip("-") or "venue"
+
+
+def is_hidden(name_or_slug):
+    """True for a non-trading site (see HIDDEN), by name, slug or canonical."""
+    return slugify(name_or_slug) in HIDDEN or canonical(name_or_slug)[0] in HIDDEN
 
 
 def canonical(name_or_slug):

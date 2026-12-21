@@ -16,6 +16,7 @@ Usage:  clearpour --serve      (or  python relay.py)
 import json
 import os
 import sys
+import socket
 import time
 import urllib.request
 import urllib.error
@@ -112,7 +113,10 @@ def serve(argv=None):
     ctx = (db, mapping, cfg, day, thr)
     # Token travels in the X-Clearpour-Token header (not the URL), so it never
     # lands in server/proxy access logs. askEnabled is not a secret.
-    poll_url = f"{base}/api/relay/poll?askEnabled={ask_enabled}"
+    # The PC name lets the dashboard show which connector answered, and warn
+    # when more than one is polling with the same token. Not a secret.
+    host = urllib.parse.quote((os.environ.get("COMPUTERNAME") or socket.gethostname() or "")[:64])
+    poll_url = f"{base}/api/relay/poll?askEnabled={ask_enabled}&host={host}"
     result_url = f"{base}/api/relay/result"
 
     # record our PID so stop-relay.bat can stop a hidden (windowless) instance

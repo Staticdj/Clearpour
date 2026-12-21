@@ -19,7 +19,9 @@ import sys
 import json
 import time
 import base64
+import hashlib
 import random
+import re
 import secrets
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -532,7 +534,7 @@ def _all_canon_venues():
         c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
         _, name = venuelib.canonical(r.get("venue_name") or r["venue"])
         out.setdefault(c, name)
-    return out
+    return {c: n for c, n in out.items() if c not in venuelib.HIDDEN}
 
 
 POS_SITES_KEY = "pos_site_names"   # relay_state key: connector's live Idealpos site list
@@ -544,7 +546,7 @@ def _connector_site_names():
     push has been stored yet (e.g. a fresh database)."""
     try:
         v = json.loads(store.state_get(STORE, POS_SITES_KEY) or "[]")
-        return [s for s in v if isinstance(s, str) and s]
+        return [s for s in v if isinstance(s, str) and s and not venuelib.is_hidden(s)]
     except Exception:
         return []
 
@@ -555,7 +557,7 @@ def _canon_to_pos_names(allowed_canon):
     names = set()
     for r in store.pos_venues(STORE):
         c = r.get("canonical") or venuelib.canonical(r.get("venue_name") or r["venue"])[0]
-        if c in allowed_canon:
+        if c in allowed_canon and c not in venuelib.HIDDEN:
             names.add(r.get("venue_name") or r["venue"])
     for site in _connector_site_names():
         if venuelib.canonical(site)[0] in allowed_canon:
@@ -682,6 +684,7 @@ def gaming_view(request: Request):
         canon.setdefault(c, {"canonical": c, "name": name, "gaming": [], "pos": []})
         canon[c]["pos"].append(r["venue"])
     # scope to the user's venues (owner/manager); super_admin sees all
+    canon = {c: v for c, v in canon.items() if c not in venuelib.HIDDEN}
     allowed = _allowed_canon(user)
     if allowed is not None:
         canon = {c: v for c, v in canon.items() if c in allowed}
@@ -1001,6 +1004,23 @@ def _connector_caps():
         return {}
 
 
+def _poll_host(request: Request):
+    """Identify the polling connector: its PC name (sent by connectors from
+    2026-12-21 on) plus the address it polls from. Older connectors send no
+    name, so the address still tells two of them apart."""
+    name = re.sub(r"[^A-Za-z0-9._ -]", "", request.query_params.get("host", ""))[:64].strip()
+    ip = _client_ip(request)[:64]
+    return {"id": hashlib.sha1(f"{name}|{ip}".encode()).hexdigest()[:16],
+            "name": name, "ip": ip}
+
+
+def _connectors_online():
+    """Connectors that polled within RELAY_FRESH, newest first."""
+    hs = relaybus.hosts(STORE, RELAY_FRESH)
+    hs.sort(key=lambda h: -int(h.get("updated") or 0))
+    return [{"name": h.get("name") or "", "ip": h.get("ip") or ""} for h in hs]
+
+
 # ---- connector side (ingest-token auth) ----
 @app.get("/api/relay/poll")
 def relay_poll(request: Request):
@@ -1008,7 +1028,7 @@ def relay_poll(request: Request):
     (+ capabilities) and claims any pending jobs to run."""
     _check_ingest_token(request)
     caps = {"askEnabled": request.query_params.get("askEnabled") in ("1", "true", "yes")}
-    relaybus.heartbeat(STORE, json.dumps(caps))
+    relaybus.heartbeat(STORE, json.dumps(caps), host=_poll_host(request))
     # Old jobs are tiny and harmless; sweeping them on every poll is a wasted DB
     # operation. Clean up roughly 1 poll in 40 - plenty to keep the table small.
     if random.random() < 0.025:
@@ -1032,6 +1052,11 @@ async def relay_result(request: Request):
         relaybus.result(STORE, jid, error=body.get("error"))
     else:
         res = body.get("result")
+        if (isinstance(res, dict) and set(res) == {"venues"}
+                and isinstance(res["venues"], list)):
+            # non-trading sites (head office) never reach the venue picker
+            res = {"venues": [s for s in res["venues"]
+                              if not (isinstance(s, str) and venuelib.is_hidden(s))]}
         relaybus.result(STORE, jid, result=json.dumps(res))
         # A 'venues' job result is the connector's Idealpos site list: remember it
         # so scoped users' venue filters resolve without a stored POS push.
@@ -1085,6 +1110,7 @@ def live_me(request: Request):
         pass
     caps = _connector_caps()
     allowed = _allowed_canon(user)
+    conns = _connectors_online()
     return {"user": user["name"], "mobile": user["mobile"],
             "role": _role(user),
             "admin": _is_super(user),              # legacy flag some UI still reads
@@ -1093,7 +1119,11 @@ def live_me(request: Request):
             "venues": "*" if allowed is None else sorted(allowed),
             "business": "Clearpour",
             "askEnabled": bool(caps.get("askEnabled")),
-            "connectorOnline": _connector_online()}
+            "connectorOnline": _connector_online(),
+            # how many connectors are answering; names/addresses for the
+            # super-admin only (they share one token, so >1 is a misconfig)
+            "connectorCount": len(conns),
+            "connectors": conns if _is_super(user) else []}
 
 
 @app.get("/api/live/venues")

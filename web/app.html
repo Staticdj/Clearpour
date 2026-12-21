@@ -106,6 +106,7 @@ nav button.on{color:var(--blue);font-weight:600}
       <button class="venbtn" id="venbtn" onclick="openVenues()">All venues</button>
     </div>
     <div class="periodline" id="periodline"></div>
+    <div class="offline hide" id="multiconn"></div>
     <div class="offline hide" id="offline">The on-site connector isn't responding. Start Clearpour on the venue PC to see live data.</div>
   </header>
 
@@ -205,7 +206,7 @@ async function init(){
   if(me.canManageUsers) $('#usersLink').classList.remove('hide');
   if(me.isSuper) $('#leadsLink').classList.remove('hide');
   if(me.askEnabled) $('#tab-ask').classList.remove('hide');
-  setOffline(!me.connectorOnline);
+  setOffline(!me.connectorOnline); showConnectors(me);
   updatePeriodLine();
   loadVenues();
   fetchFlags().catch(()=>{}); reload();
@@ -224,11 +225,22 @@ function loadVenues(){
     if(++VTRIES<5) setTimeout(loadVenues, 5000*VTRIES);
   }).finally(()=>{
     VLOADING=null;
-    if(!$('#vpop').classList.contains('hide')) openVenues();  // refresh an open picker
+    if(!$('#vpop').classList.contains('hide')) drawVenues();  // refresh an open picker (no re-fetch)
   });
   return VLOADING;
 }
-async function pingStatus(){ try{const me=await (await api('/api/live/me')).json(); setOffline(!me.connectorOnline);}catch(e){} }
+async function pingStatus(){ try{const me=await (await api('/api/live/me')).json(); setOffline(!me.connectorOnline); showConnectors(me);}catch(e){} }
+/* More than one connector answering means live figures can come from the wrong
+   database (they share a token and whichever polls first serves the request). */
+function showConnectors(me){
+  const el=$('#multiconn'); const n=me.connectorCount||0;
+  if(n<2){ el.classList.add('hide'); return; }
+  const who=(me.connectors||[]).map(c=>esc(c.name||'an older connector (no PC name)')+(c.ip?' <span style="opacity:.75">('+esc(c.ip)+')</span>':'')).join(', ');
+  el.innerHTML='<b>'+n+' connectors are answering</b>, so live figures may come from the wrong database.'+
+    (me.isSuper?(who?' Connected: '+who+'.':'')+' Stop the relay on every PC except the head-office one (stop-relay.bat).'
+              :' Let your Clearpour admin know.');
+  el.classList.remove('hide');
+}
 function logout(){ location.href='/logout'; }
 
 function go(tab){
@@ -439,9 +451,12 @@ async function sendAsk(){
 
 /* ---------- venue filter ---------- */
 function openVenues(){
-  if(!VENUES.length) loadVenues();
-  $('#vlist').innerHTML=VENUES.map((v,i)=>`<label><input type="checkbox" ${SELV.length===0||SELV.includes(v)?'checked':''} value="${esc(v)}"> ${esc(v)}</label>`).join('')||'<div style="color:var(--mut)">No venue list available.</div>';
+  if(!VENUES.length && !VLOADING) loadVenues();
+  drawVenues();
   $('#vpop').classList.remove('hide');
+}
+function drawVenues(){
+  $('#vlist').innerHTML=VENUES.map((v,i)=>`<label><input type="checkbox" ${SELV.length===0||SELV.includes(v)?'checked':''} value="${esc(v)}"> ${esc(v)}</label>`).join('')||(VLOADING?'<div style="color:var(--mut)">Loading venues…</div>':'<div style="color:var(--mut)">No venue list available.</div>');
 }
 function closeVenues(){$('#vpop').classList.add('hide');}
 function onFilter(){ FLAGCACHE={key:null,data:null,pending:null}; fetchFlags().catch(()=>{}); reload(); }

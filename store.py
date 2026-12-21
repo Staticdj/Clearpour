@@ -561,6 +561,20 @@ def relay_heartbeat(path, caps_json):
          (caps_json, now))
 
 
+def relay_host_seen(path, cid, info_json):
+    """One row per connector (relay_state k='connector:<id>'): lets the
+    dashboard see when more than one connector is answering. One UPSERT."""
+    _run(path, "INSERT INTO relay_state(k,v,updated) VALUES(?,?,?) "
+               "ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated=excluded.updated",
+         ("connector:" + cid, info_json, int(time.time())))
+
+
+def relay_hosts(path, since_ts):
+    return _run(path, "SELECT k, v, updated FROM relay_state "
+                      "WHERE k LIKE 'connector:%' AND updated >= ?",
+                (int(since_ts),), fetch="all") or []
+
+
 def relay_last_seen(path):
     return _run(path, "SELECT v, updated FROM relay_state WHERE k='connector'", fetch="one")
 

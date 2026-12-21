@@ -16,6 +16,7 @@ as unreachable and the client retries) rather than 500-ing a request.
 
 Keys:
   cp:relay:hb          JSON {"v": caps_json, "updated": ts}   - connector heartbeat
+  cp:relay:hosts       hash  connector id -> JSON {name, ip, updated} - who is polling
   cp:relay:q           list of pending job ids (LPUSH in, RPOP out = FIFO)
   cp:relay:job:<id>    JSON job record, TTL'd so nothing lingers
 """
@@ -27,6 +28,7 @@ import urllib.request
 import store
 
 HB_KEY = "cp:relay:hb"
+HOSTS_KEY = "cp:relay:hosts"
 Q_KEY = "cp:relay:q"
 JOB_PREFIX = "cp:relay:job:"
 JOB_TTL = 900        # seconds a pending job lives before it's abandoned
@@ -76,14 +78,72 @@ def _jobkey(jid):
 
 
 # --------------------------------------------------------------- heartbeat ----
-def heartbeat(path, caps_json):
+def heartbeat(path, caps_json, host=None):
+    """host: {"id", "name", "ip"} for the polling connector, so the dashboard
+    can tell when more than one connector is answering (they share a token)."""
+    now = int(time.time())
+    hinfo = None
+    if host and host.get("id"):
+        hinfo = json.dumps({"name": host.get("name") or "", "ip": host.get("ip") or "",
+                            "updated": now})
     if not using_redis():
-        return store.relay_heartbeat(path, caps_json)
+        store.relay_heartbeat(path, caps_json)
+        if hinfo:
+            try:
+                store.relay_host_seen(path, host["id"], hinfo)
+            except Exception:
+                pass
+        return
+    cmds = [["SET", HB_KEY, json.dumps({"v": caps_json, "updated": now})]]
+    if hinfo:
+        cmds.append(["HSET", HOSTS_KEY, host["id"], hinfo])
     try:
-        _cmd("SET", HB_KEY,
-             json.dumps({"v": caps_json, "updated": int(time.time())}))
+        _pipe(cmds)
     except Exception:
         pass        # best-effort: a missed heartbeat just blips "offline"
+
+
+def hosts(path, fresh_secs):
+    """Connectors seen polling in the last fresh_secs: [{name, ip, updated}]."""
+    since = int(time.time()) - int(fresh_secs)
+    out = []
+    if not using_redis():
+        try:
+            rows = store.relay_hosts(path, since)
+        except Exception:
+            return []
+        for r in rows:
+            try:
+                d = json.loads(r.get("v") or "{}")
+            except Exception:
+                d = {}
+            d["updated"] = int(r.get("updated") or 0)
+            out.append(d)
+        return out
+    try:
+        flat = _cmd("HGETALL", HOSTS_KEY) or []
+    except Exception:
+        return []
+    if isinstance(flat, dict):
+        vals = list(flat.values())
+    else:
+        vals = flat[1::2]
+    stale = []
+    for k, v in zip(flat[0::2] if isinstance(flat, list) else flat.keys(), vals):
+        try:
+            d = json.loads(v)
+        except Exception:
+            continue
+        if int(d.get("updated") or 0) >= since:
+            out.append(d)
+        elif int(d.get("updated") or 0) < since - 86400:
+            stale.append(k)
+    if stale:
+        try:
+            _cmd("HDEL", HOSTS_KEY, *stale)   # forget connectors gone > a day
+        except Exception:
+            pass
+    return out
 
 
 def last_seen(path):
