@@ -15,10 +15,12 @@ Usage:
 
 Config (config.json): adds a "cloud" block -
   "cloud": { "pushUrl": "https://clearpour.vercel.app", "ingestToken": "cpk_...",
-             "account": "golden-crown" }
+             "account": "golden-crown",
+             "skipVenues": ["Golden Crown Hotels"] }   # optional: sites not to push
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -50,6 +52,21 @@ def post(url, token, payload, timeout=60):
         return r.status, r.read().decode("utf-8", "replace")
 
 
+def _slug(name):
+    """Same normalisation the cloud uses for venue names (store.slugify)."""
+    return re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower()).strip("-")
+
+
+def skip_venues(venues, skip):
+    """Drop sites listed in cloud.skipVenues (e.g. a head-office site with no
+    sales). Matches ignoring case, spaces and punctuation."""
+    if isinstance(skip, str):
+        skip = [skip]
+    drop = {_slug(s) for s in (skip or []) if _slug(s)}
+    keep = [v for v in venues if _slug(v) not in drop]
+    return keep, [v for v in venues if _slug(v) in drop]
+
+
 def main(argv):
     dry = "--dry-run" in argv
     discover = "--discover" in argv
@@ -73,6 +90,9 @@ def main(argv):
     venues = logic.list_venues(db, mapping)
     if venues:
         print(f"Discovered {len(venues)} site(s): {', '.join(venues)}")
+        venues, skipped = skip_venues(venues, (cfg.get("cloud") or {}).get("skipVenues"))
+        if skipped:
+            print(f"Skipping (cloud.skipVenues): {', '.join(skipped)}")
     else:
         print("No multi-site list found - treating the whole database as one venue.")
         venues = [None]

@@ -19,10 +19,11 @@
     "trialDays": 14
   },
   "cloud": {
-    "_comment": "Daily POS push to the Clearpour cloud dashboard (pos_push.py). pushUrl is the hosted cloud layer; ingestToken is the GAMING_INGEST_TOKEN from Vercel (shared ingest secret). account tags which business this data belongs to. The connector auto-discovers every site in the database and pushes one summary per venue.",
+    "_comment": "Daily POS push to the Clearpour cloud dashboard (pos_push.py). pushUrl is the hosted cloud layer; ingestToken is the GAMING_INGEST_TOKEN from Vercel (shared ingest secret). account tags which business this data belongs to. The connector auto-discovers every site in the database and pushes one summary per venue. skipVenues lists sites NOT to push, e.g. a head-office site with no sales (names match ignoring case and punctuation).",
     "pushUrl": "https://clearpour.vercel.app",
     "ingestToken": "PUT-YOUR-cpk_-INGEST-TOKEN-HERE",
-    "account": "golden-crown"
+    "account": "golden-crown",
+    "skipVenues": ["Golden Crown Hotels"]
   },
   "posProfile": "idealpos",
   "_posProfile_comment": "Which POS this install reads. Options are defined in pos/profiles.json (idealpos, swiftpos, ...). Leaving the old 'mappingPath' below also still works and means idealpos.",
