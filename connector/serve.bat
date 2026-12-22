@@ -5,6 +5,14 @@ REM the cloud dashboard against this PC's Idealpos database. Read-only.
 cd /d "%~dp0"
 call "%~dp0ensure-python.bat"
 if errorlevel 1 goto nopython
+REM Brief and Ask need 'requests'; PCs set up before setup.bat installed it lack it.
+%PY% -c "import requests" >nul 2>&1
+if not errorlevel 1 goto run
+echo Installing the 'requests' package...
+echo %date% %time% Installing missing 'requests' package.>> relay.log
+%PY% -m pip install --quiet --disable-pip-version-check requests >> relay.log 2>&1
+if errorlevel 1 echo %date% %time% Could not install 'requests' - Brief and Ask will not work until this PC is online and serve.bat is restarted.>> relay.log
+:run
 %PY% relay.py >> relay.log 2>&1
 exit /b
 
